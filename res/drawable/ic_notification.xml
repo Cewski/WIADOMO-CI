@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mała ikona powiadomień: sylwetka dymka (tylko kanał alpha,
+     kolor nada system / Notification.Builder.setColor). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M3,4h18v12H12L6.8,20.8L8.2,16H3z
+            M5.5,8.5h3v3h-3z
+            M10.5,8.5h3v3h-3z
+            M15.5,8.5h3v3h-3z" />
+</vector>

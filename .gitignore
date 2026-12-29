@@ -1,0 +1,30 @@
+# Artefakty budowania
+build/
+*.apk
+*.aab
+*.dex
+*.class
+
+# Lokalne narzędzia (JDK / Android SDK)
+tools/
+
+# Klucze podpisu i sekrety — NIGDY nie commituj
+*.keystore
+*.jks
+*.pem
+*.key
+keystore.properties
+local.properties
+.env
+
+# Dane osobiste i kopie zapasowe
+*.json.bak
+backup*.json
+przywrocenie*.json
+
+# Edytory / system
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

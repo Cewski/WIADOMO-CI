@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#F4F7F2</item>
+        <item name="android:statusBarColor">#2F5D50</item>
+        <item name="android:windowBackground">#F4F7F2</item>
+        <item name="android:textColorPrimary">#1B2A24</item>
+        <item name="android:textColorSecondary">#54685D</item>
+        <item name="android:colorAccent">#2E7D5B</item>
+    </style>
+    <!-- Dialogi zawsze zgodne z paletą aplikacji, niezależnie od motywu systemu. -->
+    <style name="AppDialogLight" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_light</item>
+        <item name="android:textColorPrimary">#1B2A24</item>
+        <item name="android:textColorSecondary">#54685D</item>
+        <item name="android:textColorHint">#6B7F73</item>
+        <item name="android:colorAccent">#256B4C</item>
+        <item name="android:textColorAlertDialogListItem">#1B2A24</item>
+    </style>
+    <style name="AppDialogDark" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_dark</item>
+        <item name="android:textColorPrimary">#E6EFE9</item>
+        <item name="android:textColorSecondary">#B7C9BE</item>
+        <item name="android:textColorHint">#9DB3A8</item>
+        <item name="android:colorAccent">#8FD3AE</item>
+        <item name="android:textColorAlertDialogListItem">#E6EFE9</item>
+    </style>
+</resources>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Warstwa pierwszoplanowa ikony adaptacyjnej (v0.13.0): prostokątny
+     dymek czatu z ostrymi rogami z gradientem i przezroczystością (miękki cień alpha,
+     półprzezroczysty połysk, kropki w kolorach palety aplikacji).
+     Poza dymkiem warstwa jest w pełni przezroczysta, więc ikona dobrze
+     wygląda na jasnym i ciemnym tle oraz w motywach systemowych.
+     Dymek mieści się w strefie bezpiecznej 66x66 (21..87). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Miękki cień pod dymkiem (alpha) -->
+    <path
+        android:fillColor="#000000"
+        android:fillAlpha="0.20"
+        android:pathData="M31,34h50v34H56L37,84l6,-16H31z" />
+    <!-- Dymek z gradientem biel -> jasna mięta -->
+    <path android:pathData="M29,31h50v34H54L35,81l6,-16H29z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="29"
+                android:startY="31"
+                android:endX="79"
+                android:endY="81"
+                android:startColor="#FFFFFF"
+                android:centerColor="#EDF7F0"
+                android:endColor="#CDE8D2"
+                android:type="linear" />
+        </aapt:attr>
+    </path>
+    <!-- Półprzezroczysty połysk u góry dymka -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.55"
+        android:pathData="M33,35h42v6H33z" />
+    <!-- Kwadratowe kropki pisania w kolorach palety: zieleń, mięta, błękit -->
+    <path
+        android:fillColor="#216E3F"
+        android:pathData="M38.8,43.8h8.4v8.4h-8.4z" />
+    <path
+        android:fillColor="#348A6C"
+        android:pathData="M49.8,43.8h8.4v8.4h-8.4z" />
+    <path
+        android:fillColor="#246CB2"
+        android:fillAlpha="0.92"
+        android:pathData="M60.8,43.8h8.4v8.4h-8.4z" />
+</vector>

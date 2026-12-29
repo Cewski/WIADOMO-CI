@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wiadomości</string>
+    <!-- Skróty po długim przytrzymaniu ikony (res/xml/shortcuts.xml). -->
+    <string name="shortcut_new_short">Nowa wiadomość</string>
+    <string name="shortcut_new_long">Napisz nową wiadomość</string>
+    <string name="shortcut_trash_short">Kosz</string>
+    <string name="shortcut_trash_long">Otwórz kosz usuniętych rozmów</string>
+    <string name="shortcut_archive_short">Archiwum</string>
+    <string name="shortcut_archive_long">Pokaż zarchiwizowane rozmowy</string>
+    <string name="shortcut_search_short">Szukaj</string>
+    <string name="shortcut_search_long">Szukaj rozmów i wiadomości</string>
+</resources>

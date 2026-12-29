@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Skróty statyczne po długim przytrzymaniu ikony (v0.13.0).
+     Obsługa intencji: MainActivity.handleShortcut(). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="nowa_wiadomosc"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new"
+        android:shortcutShortLabel="@string/shortcut_new_short"
+        android:shortcutLongLabel="@string/shortcut_new_long">
+        <intent
+            android:action="pl.piotr.wiadomosci.action.SKROT_NOWA"
+            android:targetPackage="pl.piotr.wiadomosci"
+            android:targetClass="pl.piotr.wiadomosci.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="kosz"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_trash"
+        android:shortcutShortLabel="@string/shortcut_trash_short"
+        android:shortcutLongLabel="@string/shortcut_trash_long">
+        <intent
+            android:action="pl.piotr.wiadomosci.action.SKROT_KOSZ"
+            android:targetPackage="pl.piotr.wiadomosci"
+            android:targetClass="pl.piotr.wiadomosci.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="archiwum"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_archive"
+        android:shortcutShortLabel="@string/shortcut_archive_short"
+        android:shortcutLongLabel="@string/shortcut_archive_long">
+        <intent
+            android:action="pl.piotr.wiadomosci.action.SKROT_ARCHIWUM"
+            android:targetPackage="pl.piotr.wiadomosci"
+            android:targetClass="pl.piotr.wiadomosci.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="szukaj"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="pl.piotr.wiadomosci.action.SKROT_SZUKAJ"
+            android:targetPackage="pl.piotr.wiadomosci"
+            android:targetClass="pl.piotr.wiadomosci.MainActivity" />
+    </shortcut>
+</shortcuts>
