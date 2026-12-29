@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="pl.piotr.wiadomosci"
-    android:versionCode="24"
-    android:versionName="0.15.1">
+    android:versionCode="25"
+    android:versionName="0.15.2">
 
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
 
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />

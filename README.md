@@ -7,8 +7,8 @@ zamiennik systemowej aplikacji Wiadomości. Czysta Java i framework
 Androida, bez bibliotek zewnętrznych i bez Gradle. Interfejs po polsku.
 
 - Pakiet: `pl.piotr.wiadomosci`
-- Wersja: 0.15.1
-- Android 8.0+ (API 26), target API 35 (Android 15)
+- Wersja: 0.15.2
+- Android 8.0+ (API 26), target API 36 (Android 16)
 
 ## Funkcje
 

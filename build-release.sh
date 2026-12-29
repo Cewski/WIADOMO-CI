@@ -8,21 +8,21 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 # Wymaga JDK 17 (JAVA_HOME) i Android SDK (ANDROID_HOME lub ANDROID_SDK_ROOT)
-# z build-tools 34.0.0 i platformą android-35. Lokalne tools/ też działa.
+# z build-tools 36.0.0 i platformą android-36. Lokalne tools/ też działa.
 if [ -z "${JAVA_HOME:-}" ] && ls -d tools/jdk-17* >/dev/null 2>&1; then
   export JAVA_HOME="$PWD/$(ls -d tools/jdk-17* | head -1)"
 fi
 export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$PWD/tools/android-sdk}}"
-BT="$SDK/build-tools/34.0.0"
-ANDROID_JAR="$SDK/platforms/android-35/android.jar"
+BT="$SDK/build-tools/36.0.0"
+ANDROID_JAR="$SDK/platforms/android-36/android.jar"
 OUT="$PWD/build/release"
 rm -rf "$OUT"; mkdir -p "$OUT/classes" "$OUT/gen"
 
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/app-unsigned.apk" -I "$ANDROID_JAR" \
   --manifest AndroidManifest.xml --java "$OUT/gen" \
-  --min-sdk-version 26 --target-sdk-version 35 "$OUT/res.zip"
+  --min-sdk-version 26 --target-sdk-version 36 "$OUT/res.zip"
 find src "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac --release 8 -encoding UTF-8 -classpath "$ANDROID_JAR" \
   -d "$OUT/classes" @"$OUT/sources.txt"

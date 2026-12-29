@@ -4,14 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # Wymaga JDK 17 (JAVA_HOME) i Android SDK (ANDROID_HOME lub ANDROID_SDK_ROOT)
-# z build-tools 34.0.0 i platformą android-35. Lokalne tools/ też działa.
+# z build-tools 36.0.0 i platformą android-36. Lokalne tools/ też działa.
 if [ -z "${JAVA_HOME:-}" ] && ls -d tools/jdk-17* >/dev/null 2>&1; then
   export JAVA_HOME="$PWD/$(ls -d tools/jdk-17* | head -1)"
 fi
 export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$PWD/tools/android-sdk}}"
-BT="$SDK/build-tools/34.0.0"
-ANDROID_JAR="$SDK/platforms/android-35/android.jar"
+BT="$SDK/build-tools/36.0.0"
+ANDROID_JAR="$SDK/platforms/android-36/android.jar"
 OUT="$PWD/build"
 rm -rf "$OUT/classes" "$OUT/gen" "$OUT/res.zip" "$OUT/app-unsigned.apk" \
        "$OUT/app-aligned.apk" "$OUT/classes.dex"
@@ -25,7 +25,7 @@ echo "== aapt2 link =="
   -I "$ANDROID_JAR" \
   --manifest AndroidManifest.xml \
   --java "$OUT/gen" \
-  --min-sdk-version 26 --target-sdk-version 35 \
+  --min-sdk-version 26 --target-sdk-version 36 \
   "$OUT/res.zip"
 
 echo "== javac =="
@@ -57,9 +57,9 @@ fi
 echo "== apksigner =="
 "$BT/apksigner" sign --ks "$OUT/debug.keystore" \
   --ks-pass pass:android --key-pass pass:android \
-  --out "$OUT/Wiadomosci-v0.15.1.apk" "$OUT/app-aligned.apk"
+  --out "$OUT/Wiadomosci-v0.15.2.apk" "$OUT/app-aligned.apk"
 
 echo "== weryfikacja =="
-"$BT/apksigner" verify --verbose "$OUT/Wiadomosci-v0.15.1.apk"
-"$BT/aapt2" dump badging "$OUT/Wiadomosci-v0.15.1.apk" | head -30
-ls -lh "$OUT/Wiadomosci-v0.15.1.apk"
+"$BT/apksigner" verify --verbose "$OUT/Wiadomosci-v0.15.2.apk"
+"$BT/aapt2" dump badging "$OUT/Wiadomosci-v0.15.2.apk" | head -30
+ls -lh "$OUT/Wiadomosci-v0.15.2.apk"

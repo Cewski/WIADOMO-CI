@@ -7,8 +7,8 @@ Messages app. Pure Java and the Android framework, no external
 libraries and no Gradle. User interface in Polish.
 
 - Package: `pl.piotr.wiadomosci`
-- Version: 0.15.1
-- Android 8.0+ (API 26), target API 35 (Android 15)
+- Version: 0.15.2
+- Android 8.0+ (API 26), target API 36 (Android 16)
 
 ## Features
 
@@ -41,8 +41,8 @@ previews from pages linked in messages. Details:
 
 ## Building
 
-Requirements: JDK 17 and the Android SDK with build-tools 34.0.0 and
-the android-35 platform.
+Requirements: JDK 17 and the Android SDK with build-tools 36.0.0 and
+the android-36 platform.
 
 ```bash
 export JAVA_HOME=/path/to/jdk-17

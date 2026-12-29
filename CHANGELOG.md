@@ -3,6 +3,13 @@
 Wszystkie wersje z 29 grudnia 2026 r. / All versions released on
 29 December 2026.
 
+## 0.15.2
+
+- Podniesienie targetSdk do 36 (Android 16) pod wymogi Google Play
+  od 31 sierpnia 2026 r.: edge-to-edge, predictive back przez
+  callbacki systemowe, brak bibliotek natywnych (16 KB page size).
+  Funkcje, wygląd i uprawnienia bez zmian.
+
 ## 0.15.1
 
 - Okno „O aplikacji”: „Stworzona przy pomocy Muse od Meta oraz
