@@ -10,19 +10,31 @@ public final class Prefs {
     public static final String FILE = "ustawienia";
 
     // Wygląd
-    public static final String THEME = "motyw";            // 0 system, 1 jasny, 2 ciemny
+    public static final String THEME = "motyw";            // 0 system, 1 jasny, 2 ciemny, 3 AMOLED
     public static final String GREEN = "odcien_zieleni";   // indeks koloru w Ui.COLOR_NAMES (0-2 zielenie, dalej tęcza)
     public static final String THEME_PRESET = "gotowy_motyw"; // indeks w Palette.THEME_NAMES albo -1 = Własny kolor
     public static final String FONT = "rozmiar_czcionki";  // 0 mała, 1 średnia, 2 duża
     /** Migracja wyglądu v0.14.4 wykonana (usunięte czcionki i motywy). */
     public static final String APPEARANCE_V144 = "wyglad_v144";
     public static final String AVATARS = "awatary_lista";
+    /**
+     * Styl wyglądu: 0 klasyczny, 2 Soft UI. Wartość 1 to dawny
+     * Material You Expressive (czyta się jak Klasyczny), a 3 dawny
+     * Claymorphism usunięty w v0.32.0 (migruje do Soft UI).
+     */
+    public static final String UI_STYLE = "styl_wygladu";
+    public static final int STYLE_CLASSIC = AppearanceLogic.STYLE_CLASSIC;
+    public static final int STYLE_SOFT = AppearanceLogic.STYLE_SOFT;
+    /** Gęstość interfejsu (v0.31.0): 0 wygodny, 1 zwarty. */
+    public static final String DENSITY = "gestosc_interfejsu";
     // Powiadomienia
     public static final String NOTIF = "powiadomienia";
     public static final String NOTIF_PREVIEW = "powiadomienia_podglad";
     public static final String NOTIF_VIBRATE = "powiadomienia_wibracja";
     public static final String NOTIF_SOUND = "powiadomienia_dzwiek";
     public static final String NOTIF_QUICK_REPLY = "powiadomienia_szybka_odpowiedz";
+    /** Baner heads-up na górze ekranu (v0.16.0); domyślnie włączony. */
+    public static final String NOTIF_HEADS_UP = "powiadomienia_baner";
     // Wiadomości
     public static final String DELIVERY = "raporty_doreczenia";
     public static final String COUNTER = "licznik_znakow";
@@ -30,6 +42,11 @@ public final class Prefs {
     public static final String SIGNATURE = "podpis";
     public static final String AUTO_MMS = "auto_pobieranie_mms";
     public static final String LINK_PREVIEW = "podglad_linkow";
+    /** Rozmiar karty podglądu linku (v0.18.0): 0 mały, 1 duży, 2 wyłączony. */
+    public static final String LINK_PREVIEW_SIZE = "podglad_linkow_rozmiar";
+    public static final int LINK_PREVIEW_SMALL = 0;
+    public static final int LINK_PREVIEW_LARGE = 1;
+    public static final int LINK_PREVIEW_OFF = 2;
     public static final String VOICE_MESSAGES = "wiadomosci_glosowe";
     public static final String SEND_DELAY = "opoznienie_wysylki"; // indeks w ScheduledLogic.DELAY_SECONDS
     public static final String MMS_QUALITY = "jakosc_mms"; // indeks MmsQuality (0 oszczędna, 1 wysoka, 2 maksymalna)
@@ -74,6 +91,10 @@ public final class Prefs {
     /** FLAG_SECURE: ukrywaj treść w niedawnych aplikacjach i na zrzutach. */
     public static final String APP_LOCK_HIDE_RECENTS = "blokada_ukrywaj_niedawne";
     public static final String SPAM_FILTER = "filtr_nieznanych";
+    /** Filtr spamu (v0.17.0): słowa kluczowe, jedno w linii; pusta lista = brak. */
+    public static final String SPAM_KEYWORDS = "spam_slowa_kluczowe";
+    /** Filtr spamu: nieznane numery (spoza kontaktów i rozmów) do widoku Spam. */
+    public static final String SPAM_UNKNOWN = "spam_nieznane_numery";
     // Przypomnienia, szablony, tło rozmowy, tryb „nie przeszkadzać” (v0.13.0)
     public static final String REMINDERS_ENABLED = "przypomnienia_wlaczone";
     public static final String QUICK_TEMPLATES_SHOW = "szybkie_szablony_pokazuj";
@@ -85,6 +106,20 @@ public final class Prefs {
     public static final String DND_FROM = "nie_przeszkadzac_od"; // minuty doby
     public static final String DND_TO = "nie_przeszkadzac_do";   // minuty doby
     public static final String DND_ALLOW_PINNED = "nie_przeszkadzac_przypiete";
+    // Funkcje v0.22.0
+    /** Auto-usuwanie kodów OTP: 0 nigdy, 1 po 24 h, 2 po 7 dniach. */
+    public static final String OTP_AUTO_DELETE = "otp_auto_usuwanie";
+    /** Auto-odpowiedź (domyślnie wyłączona) i jej treść. */
+    public static final String AUTO_REPLY = "auto_odpowiedz";
+    public static final String AUTO_REPLY_TEXT = "auto_odpowiedz_tresc";
+    /** Auto-czyszczenie promocji/spamu: 0 nigdy, 1 po 30 dniach, 2 po 90. */
+    public static final String AUTO_CLEANUP = "auto_czyszczenie";
+    /** Klawiatura incognito (bez uczenia się pisania). */
+    public static final String INCOGNITO_KEYBOARD = "klawiatura_incognito";
+    /** Ostrzeżenie o linku od nieznanego nadawcy. */
+    public static final String LINK_WARNING = "ostrzezenie_link_nieznany";
+    /** Własny numer do „Notatki do siebie”. */
+    public static final String OWN_NUMBER = "wlasny_numer";
 
     public static SharedPreferences sp(Context c) {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
@@ -101,7 +136,28 @@ public final class Prefs {
     /** Czy ustawienie zostało kiedykolwiek zapisane (≠ wartość domyślna). */
     public static boolean has(Context c, String key) { return sp(c).contains(key); }
 
-    public static int theme(Context c) { return getInt(c, THEME, 0); }
+    /** Styl wyglądu z migracją usuniętych stylów zapisanych w prefs. */
+    public static int uiStyle(Context c) {
+        int raw = getInt(c, UI_STYLE, STYLE_CLASSIC);
+        int safe = AppearanceLogic.safeStyle(raw);
+        if (safe != raw) putInt(c, UI_STYLE, safe);
+        return safe;
+    }
+
+    public static int theme(Context c) {
+        return AppearanceLogic.safeTheme(getInt(c, THEME, 0));
+    }
+
+    /** Czy włączony tryb AMOLED (czysta czerń, v0.31.0). */
+    public static boolean amoled(Context c) {
+        return AppearanceLogic.isAmoled(theme(c));
+    }
+
+    /** Gęstość interfejsu: 0 wygodny (domyślnie), 1 zwarty. */
+    public static int density(Context c) {
+        return AppearanceLogic.safeDensity(
+                getInt(c, DENSITY, AppearanceLogic.DENSITY_COMFORTABLE));
+    }
     public static int green(Context c) { return getInt(c, GREEN, 0); }
     public static boolean avatars(Context c) { return getBool(c, AVATARS, true); }
 
@@ -153,12 +209,21 @@ public final class Prefs {
         return previewAll(c) && getBool(c, NOTIF_PREVIEW, true);
     }
 
+    /** Rozmiar karty podglądu linku; domyślnie mały (v0.18.0). */
+    public static int linkPreviewSize(Context c) {
+        int v = getInt(c, LINK_PREVIEW_SIZE, LINK_PREVIEW_SMALL);
+        return (v == LINK_PREVIEW_LARGE || v == LINK_PREVIEW_OFF)
+                ? v : LINK_PREVIEW_SMALL;
+    }
+
     /** Czy automatyczny podgląd linków jest włączony (S6). */
     public static boolean linkPreviewEnabled(Context c) {
         // Brak zapisanego ustawienia = brak zgody: podgląd wyłączony,
         // a przy pierwszym linku aplikacja pyta o zgodę (LinkPreview).
         // Zapisany wybór użytkownika (też „włączone”) zostaje bez zmian.
-        return has(c, LINK_PREVIEW) && getBool(c, LINK_PREVIEW, false);
+        // Rozmiar „wyłączony” też wyłącza pobieranie.
+        return has(c, LINK_PREVIEW) && getBool(c, LINK_PREVIEW, false)
+                && linkPreviewSize(c) != LINK_PREVIEW_OFF;
     }
 
     /** Czy użytkownik już zdecydował o podglądzie linków. */
@@ -276,6 +341,7 @@ public final class Prefs {
                 + Ui.systemWeightAdjustment(c) + "|" + avatars(c) + "|" + previewAll(c) + "|"
                 + getBool(c, HIDE_PREVIEW, false) + "|"
                 + getBool(c, SPAM_FILTER, false) + "|"
+                + Ui.style(c) + "|" + density(c) + "|"
                 + getInt(c, CHAT_BG_PATTERN, 0) + "|"
                 + getInt(c, CHAT_BG_DIM, 55) + "|"
                 + sp(c).getLong(CHAT_BG_PHOTO, 0);
@@ -343,7 +409,7 @@ public final class Prefs {
                 DND_ENABLED, DND_ALLOW_PINNED,
         };
         String[] keepInt = {
-                SIM_SUB_ID,
+                SIM_SUB_ID, LINK_PREVIEW_SIZE,
                 BACKUP_FREQ, BACKUP_KEEP, TRASH_DAYS,
                 APP_LOCK_TIMEOUT, DND_FROM, DND_TO,
         };

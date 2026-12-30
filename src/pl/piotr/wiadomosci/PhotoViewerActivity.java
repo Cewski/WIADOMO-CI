@@ -49,6 +49,7 @@ public class PhotoViewerActivity extends Activity {
         imageUri = uriText == null ? null : Uri.parse(uriText);
         String title = getIntent().getStringExtra("title");
         if (title == null || title.isEmpty()) title = "Zdjęcie MMS";
+        if ("image/gif".equals(mimeType)) title = title.replace("Zdjęcie", "GIF");
         mimeType = detectMime(imageUri);
 
         FrameLayout root = new FrameLayout(this);
@@ -121,10 +122,25 @@ public class PhotoViewerActivity extends Activity {
             return;
         }
         // Dekodowanie w tle (duże zdjęcia), podgląd maks. ok. 2048 px.
+        // Animowany GIF/WebP gra na pełnym ekranie (v0.32.0), o ile
+        // systemowe animacje nie są wyłączone.
         new Thread(() -> {
-            Bitmap bmp = decodeSampled(imageUri, 2048);
+            android.graphics.drawable.Drawable drawable = null;
+            if (AnimatedImages.maybeAnimatedMime(mimeType)
+                    && Ui.animationsEnabled(this)) {
+                drawable = AnimatedImages.decode(this, imageUri, 2048);
+                if (drawable != null
+                        && !AnimatedImages.isAnimatedDrawable(drawable)) {
+                    drawable = null;
+                }
+            }
+            Bitmap bmp = drawable == null
+                    ? decodeSampled(imageUri, 2048) : null;
+            final android.graphics.drawable.Drawable readyDrawable = drawable;
             runOnUiThread(() -> {
-                if (bmp != null) {
+                if (readyDrawable != null) {
+                    zoom.setImageDrawable(readyDrawable);
+                } else if (bmp != null) {
                     zoom.setImageBitmap(bmp);
                 } else {
                     Toast.makeText(this,

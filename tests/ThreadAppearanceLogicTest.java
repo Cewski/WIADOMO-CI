@@ -20,8 +20,11 @@ public class ThreadAppearanceLogicTest {
                 ThreadAppearanceLogic.safeColor(106) == 106
                         && ThreadAppearanceLogic.colorName(106)
                                 .equals("Motyw: Bursztyn i grafit"));
+        check("nowe motywy v0.32.0 jako kolory rozmowy",
+                ThreadAppearanceLogic.safeColor(107) == 107
+                        && ThreadAppearanceLogic.safeColor(111) == 111);
         check("kolor poza motywami = domyślny",
-                ThreadAppearanceLogic.safeColor(107) == -1
+                ThreadAppearanceLogic.safeColor(112) == -1
                         && ThreadAppearanceLogic.safeColor(113) == -1);
         // Migracja kolorów sprzed v0.14.4 (14 motywów).
         for (int code = 106; code <= 112; code++) {

@@ -130,8 +130,8 @@ public class PaletteTest {
         }
         // Gotowe motywy (v0.13.0): min. 6, komplet kolorów, kontrast AA
         // każdej pary tekst/tło w trybie jasnym i ciemnym.
-        check("7 gotowych motywów (6 pierwotnych + Bursztyn i grafit)",
-                Palette.THEME_NAMES.length == 7);
+        check("12 gotowych motywów (7 dotychczasowych + 5 nowych v0.32.0)",
+                Palette.THEME_NAMES.length == 12);
         check("Bursztyn i grafit na indeksie 6",
                 Palette.THEME_NAMES[6].equals("Bursztyn i grafit")
                         && Palette.THEME_DESCRIPTIONS[6].length() > 10);

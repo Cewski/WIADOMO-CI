@@ -22,6 +22,24 @@ import android.widget.Toast;
 public class MmsReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        final Context app = context.getApplicationContext();
+        final PendingResult pending = goAsync();
+        new Thread(() -> {
+            try {
+                onReceiveInternal(app, intent);
+            } catch (RuntimeException e) {
+                try {
+                    android.os.Handler main = new android.os.Handler(
+                            android.os.Looper.getMainLooper());
+                    main.post(() -> Toast.makeText(app,
+                            "Przyszła uszkodzona wiadomość MMS — nie udało się jej odczytać.",
+                            Toast.LENGTH_LONG).show());
+                } catch (RuntimeException ignored) {}
+            } finally {
+                pending.finish();
+            }
+        }).start();
+        if (true) return;
         try {
             onReceiveInternal(context, intent);
         } catch (RuntimeException e) {
@@ -62,6 +80,12 @@ public class MmsReceiver extends BroadcastReceiver {
         // Nowa wiadomość przywraca rozmowę z archiwum; wyciszona/zablokowana
         // nie pokazuje powiadomienia (treść MMS i tak jest pobierana/zapisywana).
         int mask = ThreadStates.onIncoming(context, from);
+        // Filtr spamu dla MMS: temat jako treść do słów kluczowych
+        // i nieznany nadawca; kwarantanna bez powiadomienia, treść
+        // nadal jest pobierana i zapisywana.
+        if (SpamFilter.isSpam(context, from, subject)) {
+            mask = SpamFilter.quarantine(context, from);
+        }
         boolean notify = ThreadStateLogic.shouldNotify(mask);
 
         if (!MmsPendingLogic.isValidContentLocation(location)) {

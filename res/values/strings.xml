@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Główne teksty interfejsu (polski = język domyślny).
+  UWAGA: większość ekranów buduje UI w kodzie z tekstami wpisanymi wprost
+  w Javie; klucze poniżej odwzorowują obecne napisy 1:1 i są gotowe do
+  stopniowego podpinania (getString(R.string.…)) bez zmiany wyglądu.
+  Tłumaczenia angielskie: res/values-en/strings.xml (te same klucze).
+  Już podpięte: app_name i shortcut_* (manifest/shortcuts.xml) oraz
+  dialog_link_preview_* (LinkPreview).
+-->
 <resources>
     <string name="app_name">Wiadomości</string>
+
     <!-- Skróty po długim przytrzymaniu ikony (res/xml/shortcuts.xml). -->
     <string name="shortcut_new_short">Nowa wiadomość</string>
     <string name="shortcut_new_long">Napisz nową wiadomość</string>
@@ -10,4 +20,148 @@
     <string name="shortcut_archive_long">Pokaż zarchiwizowane rozmowy</string>
     <string name="shortcut_search_short">Szukaj</string>
     <string name="shortcut_search_long">Szukaj rozmów i wiadomości</string>
+
+    <!-- Nazwy ekranów. -->
+    <string name="title_conversations">Wiadomości</string>
+    <string name="title_new_message">Nowa wiadomość</string>
+    <string name="title_settings">Ustawienia</string>
+    <string name="title_trash">🗑️  Kosz</string>
+    <string name="title_archive">Archiwum</string>
+    <string name="title_scheduled">🕐  Zaplanowane i przypomnienia</string>
+    <string name="title_spam">Spam</string>
+    <string name="title_voice_message">Wiadomość głosowa</string>
+
+    <!-- Kategorie ustawień i ich opisy (SettingsActivity). -->
+    <string name="settings_cat_appearance">🎨  Wygląd</string>
+    <string name="settings_cat_appearance_desc">Motyw i kolory</string>
+    <string name="settings_cat_conversations">💬  Rozmowy</string>
+    <string name="settings_cat_conversations_desc">Karty, przeczytane i usuwanie</string>
+    <string name="settings_cat_notifications">🔔  Powiadomienia</string>
+    <string name="settings_cat_notifications_desc">Dźwięk, wibracja i podgląd</string>
+    <string name="settings_cat_sending">✉️  Wysyłanie i MMS</string>
+    <string name="settings_cat_sending_desc">SMS, MMS, linki i szablony</string>
+    <string name="settings_cat_privacy">🔒  Prywatność i spam</string>
+    <string name="settings_cat_privacy_desc">Podgląd treści, blokada i filtr spamu</string>
+    <string name="settings_cat_data">🗄️  Dane i kopia zapasowa</string>
+    <string name="settings_cat_data_desc">Kosz, kopia automatyczna, eksport i import</string>
+    <string name="settings_cat_about">📱  O aplikacji</string>
+    <string name="settings_cat_about_desc">Domyślna aplikacja, uprawnienia, wersja i reset</string>
+
+    <!-- Główne akcje. -->
+    <string name="action_send">Wyślij</string>
+    <string name="action_send_sms">Wyślij SMS</string>
+    <string name="action_send_now">Wyślij teraz</string>
+    <string name="action_resend">Wyślij ponownie</string>
+    <string name="action_cancel">Anuluj</string>
+    <string name="action_cancel_sending">Anuluj wysyłkę</string>
+    <string name="action_delete">Usuń</string>
+    <string name="action_delete_permanently">Usuń na stałe</string>
+    <string name="action_empty_trash">Opróżnij</string>
+    <string name="action_restore">Przywróć</string>
+    <string name="action_archive">Archiwizuj</string>
+    <string name="action_block_number">Zablokuj numer</string>
+    <string name="action_unblock_number">Odblokuj numer</string>
+    <string name="action_mute_notifications">Wycisz powiadomienia</string>
+    <string name="action_unmute_notifications">Wyłącz wyciszenie</string>
+    <string name="action_mark_read">Oznacz jako przeczytane</string>
+    <string name="action_mark_unread">Oznacz jako nieprzeczytane</string>
+    <string name="action_reply">Odpowiedz</string>
+    <string name="action_save">Zapisz</string>
+    <string name="action_close">Zamknij</string>
+    <string name="action_allow">Zezwól</string>
+    <string name="action_search">Szukaj</string>
+    <string name="action_attach">Załącz do MMS</string>
+    <string name="action_schedule_send">🕐 Zaplanuj wysyłkę SMS…</string>
+    <string name="action_dictate">🎙️ Dyktuj wiadomość</string>
+    <string name="common_ok">OK</string>
+
+    <!-- Podpowiedzi pól. -->
+    <string name="hint_search_conversations">Szukaj rozmów i wiadomości…</string>
+    <string name="hint_search_settings">Szukaj w ustawieniach</string>
+    <string name="hint_search_in_conversation">Szukaj w rozmowie…</string>
+    <string name="hint_recipient_search">Szukaj: numer lub nazwa kontaktu</string>
+    <string name="hint_message_sms">Wiadomość SMS</string>
+    <string name="hint_message_mms">Wiadomość MMS</string>
+
+    <!-- Uprawnienie mikrofonu: rationale przed systemowym pytaniem
+         (ConversationActivity.onMicClicked) i komunikat po odmowie. -->
+    <string name="permission_record_audio_title">Wiadomość głosowa</string>
+    <string name="permission_record_audio_message">Aby nagrać wiadomość głosową, aplikacja potrzebuje dostępu do mikrofonu. Nagrywanie działa tylko po dotknięciu przycisku mikrofonu, a nagranie wyślesz sam jako MMS do wybranego odbiorcy.</string>
+    <string name="permission_record_audio_denied">Bez dostępu do mikrofonu nie da się nagrać wiadomości głosowej. Reszta aplikacji działa normalnie.</string>
+
+    <!-- Zgoda na automatyczny podgląd linków (LinkPreview, podpięte). -->
+    <string name="dialog_link_preview_title">Podgląd linków</string>
+    <string name="dialog_link_preview_message">W rozmowie jest link. Aplikacja może pobrać podgląd strony (tytuł, opis, obraz), łącząc się bezpośrednio ze stroną z linku. Ujawnia to tej stronie Twój adres IP i fakt otwarcia rozmowy — przy linkach od nieznanych nadawców może to potwierdzić, że numer jest aktywny.\n\nWłączyć automatyczny podgląd linków? Zmienisz to w Ustawieniach → Wysyłanie i MMS. Domyślnie karta podglądu jest mała.</string>
+    <string name="dialog_link_preview_enable">Włącz podgląd</string>
+    <string name="dialog_link_preview_disable">Nie włączaj</string>
+
+    <!-- Wybór karty SIM (SimPickerActivity, Compose; v0.30.0). -->
+    <string name="sim_title">Karta SIM do SMS i MMS</string>
+    <string name="sim_system_default">Systemowa (domyślna)</string>
+    <string name="sim_system_desc">Wiadomości wysyła karta wybrana w ustawieniach telefonu.</string>
+    <string name="sim_intro">Wybrana karta wysyła SMS-y i MMS-y. Gdy wybrana karta będzie niedostępna, aplikacja wróci do karty systemowej.</string>
+    <string name="sim_permission_title">Lista kart wymaga zgody</string>
+    <string name="sim_permission_message">Aby pokazać listę kart SIM (slot i nazwę operatora), Android wymaga uprawnienia „stan telefonu”. Aplikacja używa go tylko na tym ekranie do wyboru karty — nie odczytuje numeru telefonu ani nie wysyła tych danych nigdzie. Bez zgody wiadomości nadal wysyła karta systemowa.</string>
+    <string name="sim_permission_allow">Zezwól i pokaż karty</string>
+    <string name="sim_permission_denied">Bez zgody nie pokażemy listy kart. Wiadomości wysyła karta systemowa; zgodę możesz przyznać później w ustawieniach telefonu albo ponownie tutaj.</string>
+    <string name="sim_none_found">Telefon nie zgłasza aktywnych kart SIM. Wiadomości wyśle karta systemowa, gdy będzie dostępna.</string>
+    <string name="sim_one_found">Znaleziono jedną kartę — możesz zostawić kartę systemową albo wybrać ją wprost.</string>
+    <string name="sim_selected">Wybrana</string>
+    <string name="sim_saved_system">Wysyłka: karta systemowa.</string>
+    <string name="sim_saved_card">Wysyłka: %1$s.</string>
+    <string name="sim_default_badge">domyślna SMS</string>
+    <string name="sim_card_label">Karta SIM</string>
+    <string name="action_back">Wróć</string>
+
+    <!-- O aplikacji (AboutActivity, Compose). -->
+    <string name="about_title">O aplikacji</string>
+    <string name="about_version">Wersja %1$s</string>
+    <string name="about_description">Aplikacja do obsługi SMS-ów i MMS-ów. Wiadomości zostają na telefonie. Internet służy wyłącznie do wysyłki i pobierania MMS przez serwer operatora (MMSC) oraz — jeśli włączysz — automatycznego podglądu linków; aplikacja nie łączy się z serwerem twórcy i nie ma analityki. Aplikacja jest darmowa.</string>
+    <string name="about_creators">Stworzona przy pomocy Muse od Meta oraz ChatGPT.\n\nPomysłodawca: Cewski</string>
+    <string name="about_instagram">Instagram: @cewski_</string>
+    <string name="about_instagram_desc">Instagram: @cewski_, otwiera profil w przeglądarce albo aplikacji Instagram</string>
+    <string name="about_instagram_failed">Nie udało się otworzyć profilu Instagram.</string>
+
+    <!-- Statusy wysyłki w dymku (DeliveryReceiver.label). -->
+    <string name="status_sending"> · ⏳ wysyłanie</string>
+    <string name="status_sent"> · ✓ wysłano</string>
+    <string name="status_delivered"> · ✓✓ doręczono</string>
+    <string name="status_read"> · ✓✓ odczytano</string>
+    <string name="status_failed"> · ⚠ nie wysłano</string>
+    <string name="status_undelivered"> · ⚠ niedoręczono</string>
+
+    <!-- Lista rozmów i wyszukiwarka globalna. -->
+    <string name="main_set_default">Ustaw jako domyślną aplikację SMS</string>
+    <string name="main_searching">Szukam we wszystkich rozmowach…</string>
+    <string name="main_no_results">Brak wyników dla „%1$s” we wszystkich rozmowach.\nSpróbuj krótszego fragmentu słowa albo numeru telefonu.</string>
+    <string name="main_results">Wyniki: %1$d (najnowsze najpierw; dotknij, aby otworzyć rozmowę przy wiadomości)</string>
+    <string name="main_hidden_message">🔒 Wiadomość ukryta</string>
+    <string name="main_unknown_numbers">Nieznane numery (%1$d)</string>
+    <string name="main_show_all">← Pokaż wszystkie rozmowy</string>
+    <string name="main_mms_conversation">Rozmowa MMS</string>
+
+    <!-- Rozmowa. -->
+    <string name="conv_unread_mark_read">%1$d nieprzeczytanych — Oznacz jako przeczytane</string>
+    <string name="conv_message_not_found">Nie znaleziono tej wiadomości (mogła zostać usunięta).</string>
+    <string name="conv_older_messages">↑ Pokaż starsze wiadomości (%1$d)</string>
+    <string name="conv_newer_messages">↓ Pokaż nowsze wiadomości (%1$d)</string>
+    <string name="conv_new_messages">Nowe wiadomości · %1$d</string>
+    <string name="conv_copied">Skopiowano.</string>
+    <string name="conv_copy_message">Kopiuj wiadomość</string>
+    <string name="conv_quote_reply">Odpowiedz z cytatem</string>
+    <string name="conv_read_aloud">🔊 Przeczytaj na głos</string>
+    <string name="conv_delete_message">Usuń wiadomość</string>
+    <string name="conv_resending">Wysyłanie ponownie…</string>
+    <string name="conv_resend_failed">Nie udało się wysłać ponownie: %1$s</string>
+    <string name="conv_mms_placeholder">(wiadomość MMS)</string>
+
+    <!-- Powiadomienia: akcje. -->
+    <string name="notif_reply_hint">Odpowiedz…</string>
+    <string name="notif_archive">Archiwizuj</string>
+    <string name="notif_block">Blokuj</string>
+    <string name="notif_spam">Spam</string>
+    <string name="notif_copy_code">Kopiuj kod</string>
+    <string name="sim_summary_system">Obecnie: systemowa (domyślna). Dotknij, aby wybrać kartę.</string>
+    <string name="sim_summary_card">Obecnie: %1$s. Dotknij, aby zmienić.</string>
+    <string name="sim_summary_unknown">Obecnie: wybrana karta. Dotknij, aby sprawdzić listę kart.</string>
 </resources>

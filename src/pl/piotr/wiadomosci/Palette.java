@@ -143,7 +143,7 @@ public final class Palette {
     // ---- Gotowe motywy (v0.13.0; Bursztyn i grafit v0.14.3) ----
     // Indeksy 0-5 bez zmian, 6 = Bursztyn i grafit. Motywy dodane
     // w v0.14.3 (fluorescencyjne i pozostałe żółto-czarne) usunięto
-    // w v0.14.4 na życzenie autora; zapisane wybory migruje
+    // w v0.14.4 na życzenie Cewskiego; zapisane wybory migruje
     // migrateLegacyTheme (Prefs, raz) i ThreadAppearanceLogic.
     // Kompletne zestawy kolorów oparte na 9 kolorach palety powyżej:
     // akcent, pasek górny (kontener tonalny), tła ekranu i rozmowy,
@@ -159,105 +159,129 @@ public final class Palette {
     public static final String[] THEME_NAMES = {
             "Spokojna zieleń", "Ocean", "Zachód słońca",
             "Granatowa noc", "Grafit", "Mięta",
-            "Bursztyn i grafit"};
+            "Bursztyn i grafit",
+            "Turkus i piasek", "Oliwkowy gaj", "Miedziany wieczór", "Petrolowa głębia", "Antracyt i limonka"};
     public static final String[] THEME_DESCRIPTIONS = {
             "Szałwia i kremowa zieleń — klasyczny wygląd aplikacji", "Błękit i stalowy błękit na jasnoniebieskim tle", "Pomarańcz i czerwień na ciepłym, piaskowym tle",
             "Beżowy akcent na kremowym tle za dnia i głębokim granacie nocą", "Stonowana szarość z chłodnym, grafitowym akcentem", "Świeża mięta na jasnym, zielonkawym tle",
-            "Bursztynowy akcent na grafitowym tle nocą i kremowym za dnia"};
+            "Bursztynowy akcent na grafitowym tle nocą i kremowym za dnia",
+            "Turkusowy akcent na ciepłym, piaskowym tle", "Oliwkowa zieleń na kremowym tle", "Miedź i czekoladowy brąz na lnianym tle", "Głęboki petrol i cyjan na chłodnym tle", "Grafitowy antracyt z limonkowym akcentem"};
     /** Kolor palety, z którego motyw bierze akcent (Grafit nadpisuje go szarością). */
     public static final int[] THEME_COLOR_INDEX = {
             0, 6, 4,
             8, 7, 2,
-            5};
+            5, 2, 2, 4, 6, 5};
 
     public static final int[] THEME_ACCENT_LIGHT = {
             ACCENT_LIGHT[0], ACCENT_LIGHT[6], ACCENT_LIGHT[4],
             ACCENT_LIGHT[8], 0xFF455A64, ACCENT_LIGHT[2],
-            0xFF995C00};
+            0xFF995C00,
+            0xFF0F766E, 0xFF5F701F, 0xFF9A4A1F, 0xFF146B7A, 0xFF4D7C0F};
     public static final int[] THEME_ACCENT_DARK = {
             ACCENT_DARK[0], ACCENT_DARK[6], ACCENT_DARK[4],
             ACCENT_DARK[8], 0xFF5B7684, ACCENT_DARK[2],
-            0xFFFFB300};
+            0xFFFFB300,
+            0xFF45B8A6, 0xFFA8BE62, 0xFFE09A6B, 0xFF4FB3C4, 0xFFA3C14A};
     public static final int[] THEME_ACCENT_TEXT_LIGHT = {
             ACCENT_TEXT_LIGHT[0], ACCENT_TEXT_LIGHT[6], ACCENT_TEXT_LIGHT[3],
             ACCENT_TEXT_LIGHT[8], 0xFF37474F, ACCENT_TEXT_LIGHT[2],
-            0xFF7A4800};
+            0xFF7A4800,
+            0xFF0B5F57, 0xFF4C5E18, 0xFF843C17, 0xFF0E5766, 0xFF3F660B};
     public static final int[] THEME_ACCENT_TEXT_DARK = {
             ACCENT_TEXT_DARK[0], ACCENT_TEXT_DARK[6], ACCENT_TEXT_DARK[4],
             ACCENT_TEXT_DARK[8], 0xFFB0BEC5, ACCENT_TEXT_DARK[2],
-            0xFFFFC94D};
+            0xFFFFC94D,
+            0xFF8FE3D4, 0xFFD3E39A, 0xFFF2C39E, 0xFF9ADCE8, 0xFFD6E89A};
     public static final int[] THEME_HEADER_LIGHT = {
             HEADER_LIGHT[0], HEADER_LIGHT[6], HEADER_LIGHT[4],
             0xFF1E3A56, 0xFF263238, HEADER_LIGHT[2],
-            0xFF263238};
+            0xFF263238,
+            0xFF0B4F4A, 0xFF44551A, 0xFF6E3418, 0xFF0C4656, 0xFF2F3A2E};
     public static final int[] THEME_HEADER_DARK = {
             HEADER_DARK[0], HEADER_DARK[6], HEADER_DARK[4],
             0xFF12263A, 0xFF1C262B, HEADER_DARK[2],
-            0xFF10181C};
+            0xFF10181C,
+            0xFF0A3532, 0xFF2E3A12, 0xFF4A2716, 0xFF0A2E3D, 0xFF1E261C};
     public static final int[] THEME_BUBBLE_OUT_LIGHT = {
             BUBBLE_OUT_LIGHT[0], BUBBLE_OUT_LIGHT[7], BUBBLE_OUT_LIGHT[3],
             BUBBLE_OUT_LIGHT[8], 0xFFECEFF1, BUBBLE_OUT_LIGHT[2],
-            0xFFFFE8BF};
+            0xFFFFE8BF,
+            0xFFC7E8DF, 0xFFE3EBC3, 0xFFF3DCC8, 0xFFCDE9EE, 0xFFE2EFC2};
     public static final int[] THEME_BUBBLE_OUT_DARK = {
             BUBBLE_OUT_DARK[0], BUBBLE_OUT_DARK[6], BUBBLE_OUT_DARK[4],
             BUBBLE_OUT_DARK[8], 0xFF37474F, BUBBLE_OUT_DARK[2],
-            0xFF3D2E12};
+            0xFF3D2E12,
+            0xFF174F47, 0xFF46551F, 0xFF5E3A22, 0xFF1B4A5A, 0xFF3F4D1E};
     public static final int[] THEME_BUBBLE_IN_LIGHT = {
             0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFAF2,
             0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
-            0xFFFFFFFF};
+            0xFFFFFFFF,
+            0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFCF7, 0xFFFFFFFF, 0xFFFFFFFF};
     public static final int[] THEME_BUBBLE_IN_DARK = {
             0xFF22302A, 0xFF16283C, 0xFF38241A,
             0xFF16283C, 0xFF212B30, 0xFF1A3528,
-            0xFF212B30};
+            0xFF212B30,
+            0xFF1C2E2A, 0xFF252B1B, 0xFF2E2119, 0xFF162A33, 0xFF22271E};
     public static final int[] THEME_BG_LIGHT = {
             0xFFF4F7F2, 0xFFEEF4FA, 0xFFFDF3E7,
             0xFFFAF3E6, 0xFFF2F4F5, 0xFFEFF9F2,
-            0xFFFFF9EE};
+            0xFFFFF9EE,
+            0xFFF7F3E8, 0xFFF7F6EA, 0xFFFBF3EA, 0xFFEEF5F6, 0xFFF4F5F0};
     public static final int[] THEME_BG_DARK = {
             0xFF101714, 0xFF0B1622, 0xFF211511,
             0xFF0B1622, 0xFF12181B, 0xFF0D1F18,
-            0xFF12181B};
+            0xFF12181B,
+            0xFF0C1A18, 0xFF14180D, 0xFF1D1410, 0xFF08171E, 0xFF11140F};
     public static final int[] THEME_CHAT_BG_LIGHT = {
             0xFFE9EFE6, 0xFFE1EDF7, 0xFFFBE8D3,
             0xFFF1E4CC, 0xFFE6EAEC, 0xFFDFF2E6,
-            0xFFFFF0D6};
+            0xFFFFF0D6,
+            0xFFE7EFE3, 0xFFECEBD4, 0xFFF5E4D2, 0xFFDDECEF, 0xFFE8EBDD};
     public static final int[] THEME_CHAT_BG_DARK = {
             0xFF131B17, 0xFF0E1D2E, 0xFF2A1B13,
             0xFF0E1D2E, 0xFF171F23, 0xFF122A20,
-            0xFF171F23};
+            0xFF171F23,
+            0xFF10231F, 0xFF1C2212, 0xFF2A1D15, 0xFF0E222B, 0xFF191E15};
     public static final int[] THEME_TEXT_LIGHT = {
             0xFF1B2A24, 0xFF142A3D, 0xFF3A2415,
             0xFF1C2E42, 0xFF1E2A2E, 0xFF17352A,
-            0xFF2E2110};
+            0xFF2E2110,
+            0xFF17332F, 0xFF2B3318, 0xFF382216, 0xFF14313A, 0xFF22281C};
     public static final int[] THEME_TEXT_DARK = {
             0xFFE6EFE9, 0xFFE3EEF8, 0xFFF7E8D8,
             0xFFF3E9D6, 0xFFE6ECEE, 0xFFE2F5EA,
-            0xFFF7EBD6};
+            0xFFF7EBD6,
+            0xFFE2F2ED, 0xFFEEF3DC, 0xFFF7E9DB, 0xFFE0F0F4, 0xFFEDF2DF};
     public static final int[] THEME_MUTED_LIGHT = {
             0xFF476355, 0xFF3D5A73, 0xFF6E4A2E,
             0xFF52657A, 0xFF43565E, 0xFF35604E,
-            0xFF66522E};
+            0xFF66522E,
+            0xFF47665E, 0xFF5A6440, 0xFF70503C, 0xFF40636E, 0xFF55604C};
     public static final int[] THEME_MUTED_DARK = {
             0xFFB7C9BE, 0xFFAEC6DA, 0xFFD9BFA6,
             0xFFC9B795, 0xFFB4C2C8, 0xFFA9D8BE,
-            0xFFD9C4A0};
+            0xFFD9C4A0,
+            0xFFA9C8BE, 0xFFC2CBA3, 0xFFD8BBA3, 0xFFABC9D2, 0xFFBFC9A8};
     public static final int[] THEME_DIVIDER_LIGHT = {
             0xFFDEE7DC, 0xFFC9DCEC, 0xFFF0D5B8,
             0xFFE3D3B4, 0xFFD3DBDE, 0xFFC4E6D2,
-            0xFFEAD9B8};
+            0xFFEAD9B8,
+            0xFFD8E2D2, 0xFFDEDFC4, 0xFFECD8C4, 0xFFCBDDE2, 0xFFDDE0D2};
     public static final int[] THEME_DIVIDER_DARK = {
             0xFF26362F, 0xFF21384D, 0xFF4A3222,
             0xFF2A3D52, 0xFF2C383E, 0xFF234536,
-            0xFF38302A};
+            0xFF38302A,
+            0xFF27423C, 0xFF394426, 0xFF4A3626, 0xFF23424E, 0xFF333B2A};
     public static final int[] THEME_OUTLINE_LIGHT = {
             0xFFC4D4C9, 0xFFAEC9DE, 0xFFE3BE96,
             0xFFC8AE82, 0xFFB7C3C8, 0xFF9FD3B8,
-            0xFFD1B47C};
+            0xFFD1B47C,
+            0xFFA9C6B8, 0xFFB9BE93, 0xFFD3AE8F, 0xFF9DBEC7, 0xFFB4BCA3};
     public static final int[] THEME_OUTLINE_DARK = {
             0xFF3E5047, 0xFF3A5872, 0xFF6B4A33,
             0xFF4A5F78, 0xFF46565E, 0xFF386650,
-            0xFF5E5240};
+            0xFF5E5240,
+            0xFF3D6259, 0xFF5A6B3D, 0xFF73543C, 0xFF3A5F6E, 0xFF556347};
 
     /** Czy indeks wskazuje gotowy motyw (a nie „Własny kolor”). */
     public static boolean isTheme(int theme) {

@@ -18,16 +18,17 @@ public class ScheduledLogicTest {
     public static void main(String[] args) {
         long now = 1_800_000_000_000L;
 
-        // Opcje opóźnienia 0/3/5/10 s
+        // Opcje opóźnienia 0/3/5/10/15/20/25/30 s (v0.17.0)
         check("opóźnienia", Arrays.equals(ScheduledLogic.DELAY_SECONDS,
-                new int[]{0, 3, 5, 10}));
+                new int[]{0, 3, 5, 10, 15, 20, 25, 30}));
         check("delaySeconds indeksy", ScheduledLogic.delaySeconds(0) == 0
                 && ScheduledLogic.delaySeconds(1) == 3
-                && ScheduledLogic.delaySeconds(3) == 10);
+                && ScheduledLogic.delaySeconds(3) == 10
+                && ScheduledLogic.delaySeconds(7) == 30);
         check("delaySeconds poza zakresem = 0",
-                ScheduledLogic.delaySeconds(9) == 0
+                ScheduledLogic.delaySeconds(99) == 0
                         && ScheduledLogic.delaySeconds(-1) == 0);
-        check("nazwy opóźnień", ScheduledLogic.DELAY_NAMES.length == 4);
+        check("nazwy opóźnień", ScheduledLogic.DELAY_NAMES.length == 8);
 
         // Walidacja
         check("poprawny wpis", ScheduledLogic.validate(

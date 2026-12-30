@@ -21,7 +21,8 @@ import java.util.Map;
 /**
  * Tło rozmowy (v0.13.0, zdjęcie per rozmowa v0.15.0): delikatne
  * wzory rysowane programowo (kwadraciki / zygzaki / siatka /
- * ukośne linie) albo własne zdjęcie z przykryciem kolorem tła
+ * ukośne linie), gotowe gradienty (v0.31.0: błękitny / zielony /
+ * beżowy, bez fioletu i różu) albo własne zdjęcie z przykryciem kolorem tła
  * (suwak przyciemnienia) — globalnie dla wszystkich rozmów albo
  * osobne zdjęcie tylko jednej rozmowy (ThreadAppearance).
  * Rozstrzyganie, które tło obowiązuje: ThreadAppearanceLogic.resolve
@@ -304,6 +305,10 @@ public final class ChatBackground {
                 canvas.drawRect(0, 0, w, h, paint);
                 return;
             }
+            if (ThreadAppearanceLogic.isGradient(pattern)) {
+                drawGradient(canvas, w, h);
+                return;
+            }
             float density = getResources().getDisplayMetrics().density;
             paint.setColor(patternColor);
             switch (pattern) {
@@ -362,6 +367,38 @@ public final class ChatBackground {
                 default:
                     break; // BG_NONE: gładkie tło
             }
+        }
+
+        /**
+         * Gotowy gradient tła (v0.31.0): delikatne przejście od
+         * koloru tła do pastelowego odcienia, więc dymki zostają
+         * czytelne w trybie jasnym, ciemnym i AMOLED.
+         */
+        private void drawGradient(Canvas canvas, int w, int h) {
+            int tint;
+            switch (pattern) {
+                case ThreadAppearanceLogic.BG_GRADIENT_GREEN:
+                    tint = android.graphics.Color.rgb(92, 184, 150);
+                    break;
+                case ThreadAppearanceLogic.BG_GRADIENT_BEIGE:
+                    tint = android.graphics.Color.rgb(196, 168, 124);
+                    break;
+                case ThreadAppearanceLogic.BG_GRADIENT_BLUE:
+                default:
+                    tint = android.graphics.Color.rgb(96, 165, 205);
+                    break;
+            }
+            boolean dark = Util.isDark(getContext());
+            int end = Ui.blend(baseColor, tint, dark ? 0.34f : 0.30f);
+            int mid = Ui.blend(baseColor, tint, dark ? 0.16f : 0.14f);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new android.graphics.LinearGradient(
+                    0, 0, w * 0.35f, h,
+                    new int[]{baseColor, mid, end},
+                    new float[]{0f, 0.55f, 1f},
+                    android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
         }
 
         /** Zdjęcie na cały ekran (center-crop, bez rozciągania). */

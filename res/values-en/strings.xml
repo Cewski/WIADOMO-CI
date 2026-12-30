@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  English translations of res/values/strings.xml (same keys).
+  Note: most screens still build their UI with hard-coded Polish text in
+  Java; these resources mirror the current labels and are ready to be
+  wired up gradually via getString(R.string.…).
+-->
+<resources>
+    <string name="app_name">Messages</string>
+
+    <!-- Long-press launcher shortcuts (res/xml/shortcuts.xml). -->
+    <string name="shortcut_new_short">New message</string>
+    <string name="shortcut_new_long">Write a new message</string>
+    <string name="shortcut_trash_short">Trash</string>
+    <string name="shortcut_trash_long">Open the trash of deleted conversations</string>
+    <string name="shortcut_archive_short">Archive</string>
+    <string name="shortcut_archive_long">Show archived conversations</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search conversations and messages</string>
+
+    <!-- Screen titles. -->
+    <string name="title_conversations">Messages</string>
+    <string name="title_new_message">New message</string>
+    <string name="title_settings">Settings</string>
+    <string name="title_trash">🗑️  Trash</string>
+    <string name="title_archive">Archive</string>
+    <string name="title_scheduled">🕐  Scheduled and reminders</string>
+    <string name="title_spam">Spam</string>
+    <string name="title_voice_message">Voice message</string>
+
+    <!-- Settings categories and their descriptions (SettingsActivity). -->
+    <string name="settings_cat_appearance">🎨  Appearance</string>
+    <string name="settings_cat_appearance_desc">Theme and colors</string>
+    <string name="settings_cat_conversations">💬  Conversations</string>
+    <string name="settings_cat_conversations_desc">Tabs, read state and deleting</string>
+    <string name="settings_cat_notifications">🔔  Notifications</string>
+    <string name="settings_cat_notifications_desc">Sound, vibration and preview</string>
+    <string name="settings_cat_sending">✉️  Sending and MMS</string>
+    <string name="settings_cat_sending_desc">SMS, MMS, links and templates</string>
+    <string name="settings_cat_privacy">🔒  Privacy and spam</string>
+    <string name="settings_cat_privacy_desc">Content preview, lock and spam filter</string>
+    <string name="settings_cat_data">🗄️  Data and backup</string>
+    <string name="settings_cat_data_desc">Trash, automatic backup, export and import</string>
+    <string name="settings_cat_about">📱  About</string>
+    <string name="settings_cat_about_desc">Default app, permissions, version and reset</string>
+
+    <!-- Main actions. -->
+    <string name="action_send">Send</string>
+    <string name="action_send_sms">Send SMS</string>
+    <string name="action_send_now">Send now</string>
+    <string name="action_resend">Send again</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_cancel_sending">Cancel sending</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_delete_permanently">Delete permanently</string>
+    <string name="action_empty_trash">Empty</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_archive">Archive</string>
+    <string name="action_block_number">Block number</string>
+    <string name="action_unblock_number">Unblock number</string>
+    <string name="action_mute_notifications">Mute notifications</string>
+    <string name="action_unmute_notifications">Unmute</string>
+    <string name="action_mark_read">Mark as read</string>
+    <string name="action_mark_unread">Mark as unread</string>
+    <string name="action_reply">Reply</string>
+    <string name="action_save">Save</string>
+    <string name="action_close">Close</string>
+    <string name="action_allow">Allow</string>
+    <string name="action_search">Search</string>
+    <string name="action_attach">Attach to MMS</string>
+    <string name="action_schedule_send">🕐 Schedule SMS sending…</string>
+    <string name="action_dictate">🎙️ Dictate a message</string>
+    <string name="common_ok">OK</string>
+
+    <!-- Field hints. -->
+    <string name="hint_search_conversations">Search conversations and messages…</string>
+    <string name="hint_search_settings">Search settings</string>
+    <string name="hint_search_in_conversation">Search in conversation…</string>
+    <string name="hint_recipient_search">Search: number or contact name</string>
+    <string name="hint_message_sms">SMS message</string>
+    <string name="hint_message_mms">MMS message</string>
+
+    <!-- Microphone permission: rationale before the system prompt
+         (ConversationActivity.onMicClicked) and message after denial. -->
+    <string name="permission_record_audio_title">Voice message</string>
+    <string name="permission_record_audio_message">To record a voice message, the app needs microphone access. Recording only starts when you tap the microphone button, and you send the recording yourself as an MMS to the chosen recipient.</string>
+    <string name="permission_record_audio_denied">Without microphone access you cannot record a voice message. The rest of the app works as usual.</string>
+
+    <!-- Automatic link preview consent (LinkPreview, wired up). -->
+    <string name="dialog_link_preview_title">Link previews</string>
+    <string name="dialog_link_preview_message">There is a link in this conversation. The app can fetch a page preview (title, description, image) by connecting directly to the linked site. This reveals your IP address and the fact that you opened the conversation to that site — with links from unknown senders it may confirm that your number is active.\n\nEnable automatic link previews? You can change this in Settings → Sending and MMS. The preview card is small by default.</string>
+    <string name="dialog_link_preview_enable">Enable preview</string>
+    <string name="dialog_link_preview_disable">Do not enable</string>
+
+    <!-- SIM card picker (SimPickerActivity, Compose; v0.30.0). -->
+    <string name="sim_title">SIM card for SMS and MMS</string>
+    <string name="sim_system_default">System (default)</string>
+    <string name="sim_system_desc">Messages are sent with the card chosen in phone settings.</string>
+    <string name="sim_intro">The selected card sends SMS and MMS messages. If it becomes unavailable, the app falls back to the system card.</string>
+    <string name="sim_permission_title">The card list needs permission</string>
+    <string name="sim_permission_message">To show the list of SIM cards (slot and carrier name), Android requires the “phone state” permission. The app uses it only on this screen to pick a card — it does not read your phone number or send this data anywhere. Without permission, the system card keeps sending messages.</string>
+    <string name="sim_permission_allow">Allow and show cards</string>
+    <string name="sim_permission_denied">Without permission we cannot show the card list. The system card sends messages; you can grant permission later in phone settings or again here.</string>
+    <string name="sim_none_found">The phone reports no active SIM cards. The system card will send messages when available.</string>
+    <string name="sim_one_found">One card found — you can keep the system card or select it explicitly.</string>
+    <string name="sim_selected">Selected</string>
+    <string name="sim_saved_system">Sending: system card.</string>
+    <string name="sim_saved_card">Sending: %1$s.</string>
+    <string name="sim_default_badge">default SMS</string>
+    <string name="sim_card_label">SIM card</string>
+    <string name="action_back">Back</string>
+
+    <!-- About (AboutActivity, Compose). -->
+    <string name="about_title">About</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_description">An app for SMS and MMS messages. Messages stay on your phone. Internet is used only to send and download MMS through your carrier server (MMSC) and — if you enable it — automatic link previews; the app does not connect to a developer server and has no analytics. The app is free.</string>
+    <string name="about_creators">Created with Muse by Meta and ChatGPT.\n\nOriginator: Cewski</string>
+    <string name="about_instagram">Instagram: @cewski_</string>
+    <string name="about_instagram_desc">Instagram: @cewski_, opens the profile in a browser or the Instagram app</string>
+    <string name="about_instagram_failed">Could not open the Instagram profile.</string>
+
+    <!-- Sending status in the bubble (DeliveryReceiver.label). -->
+    <string name="status_sending"> · ⏳ sending</string>
+    <string name="status_sent"> · ✓ sent</string>
+    <string name="status_delivered"> · ✓✓ delivered</string>
+    <string name="status_read"> · ✓✓ read</string>
+    <string name="status_failed"> · ⚠ not sent</string>
+    <string name="status_undelivered"> · ⚠ undelivered</string>
+
+    <!-- Conversation list and global search. -->
+    <string name="main_set_default">Set as default SMS app</string>
+    <string name="main_searching">Searching all conversations…</string>
+    <string name="main_no_results">No results for “%1$s” in any conversation.\nTry a shorter word fragment or a phone number.</string>
+    <string name="main_results">Results: %1$d (newest first; tap to open the conversation at the message)</string>
+    <string name="main_hidden_message">🔒 Message hidden</string>
+    <string name="main_unknown_numbers">Unknown numbers (%1$d)</string>
+    <string name="main_show_all">← Show all conversations</string>
+    <string name="main_mms_conversation">MMS conversation</string>
+
+    <!-- Conversation. -->
+    <string name="conv_unread_mark_read">%1$d unread — Mark as read</string>
+    <string name="conv_message_not_found">Message not found (it may have been deleted).</string>
+    <string name="conv_older_messages">↑ Show older messages (%1$d)</string>
+    <string name="conv_newer_messages">↓ Show newer messages (%1$d)</string>
+    <string name="conv_new_messages">New messages · %1$d</string>
+    <string name="conv_copied">Copied.</string>
+    <string name="conv_copy_message">Copy message</string>
+    <string name="conv_quote_reply">Reply with quote</string>
+    <string name="conv_read_aloud">🔊 Read aloud</string>
+    <string name="conv_delete_message">Delete message</string>
+    <string name="conv_resending">Resending…</string>
+    <string name="conv_resend_failed">Could not resend: %1$s</string>
+    <string name="conv_mms_placeholder">(MMS message)</string>
+
+    <!-- Notification actions. -->
+    <string name="notif_reply_hint">Reply…</string>
+    <string name="notif_archive">Archive</string>
+    <string name="notif_block">Block</string>
+    <string name="notif_spam">Spam</string>
+    <string name="notif_copy_code">Copy code</string>
+    <string name="sim_summary_system">Current: system (default). Tap to choose a card.</string>
+    <string name="sim_summary_card">Current: %1$s. Tap to change.</string>
+    <string name="sim_summary_unknown">Current: a selected card. Tap to check the card list.</string>
+</resources>

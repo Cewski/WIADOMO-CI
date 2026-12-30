@@ -24,11 +24,13 @@ public final class ThreadStateLogic {
     public static final int ARCHIVED = 2;
     public static final int MUTED = 4;
     public static final int BLOCKED = 8;
+    public static final int SPAM = 16;
 
     // Widoki listy rozmów.
     public static final int VIEW_MAIN = 0;
     public static final int VIEW_ARCHIVED = 1;
     public static final int VIEW_BLOCKED = 2;
+    public static final int VIEW_SPAM = 3;
 
     /**
      * Klucz rozmowy ze wszystkich adresów rozmówców (rozdzielonych
@@ -77,19 +79,21 @@ public final class ThreadStateLogic {
 
     /** Czy pokazać powiadomienie o nowej wiadomości z tej rozmowy. */
     public static boolean shouldNotify(int mask) {
-        return !has(mask, MUTED) && !has(mask, BLOCKED);
+        return !has(mask, MUTED) && !has(mask, BLOCKED) && !has(mask, SPAM);
     }
 
     /** Czy rozmowa należy do danego widoku listy. */
     public static boolean visibleIn(int mask, int view) {
         switch (view) {
             case VIEW_ARCHIVED:
-                return has(mask, ARCHIVED) && !has(mask, BLOCKED);
+                return has(mask, ARCHIVED) && !has(mask, BLOCKED) && !has(mask, SPAM);
             case VIEW_BLOCKED:
-                return has(mask, BLOCKED);
+                return has(mask, BLOCKED) && !has(mask, SPAM);
+            case VIEW_SPAM:
+                return has(mask, SPAM);
             case VIEW_MAIN:
             default:
-                return !has(mask, ARCHIVED) && !has(mask, BLOCKED);
+                return !has(mask, ARCHIVED) && !has(mask, BLOCKED) && !has(mask, SPAM);
         }
     }
 
@@ -134,7 +138,7 @@ public final class ThreadStateLogic {
             if (key.isEmpty()) continue;
             try {
                 int mask = Integer.parseInt(line.substring(tab + 1).trim());
-                mask &= (PINNED | ARCHIVED | MUTED | BLOCKED);
+                mask &= (PINNED | ARCHIVED | MUTED | BLOCKED | SPAM);
                 if (mask != 0) out.put(key, mask);
             } catch (NumberFormatException ignored) {}
         }

@@ -159,6 +159,35 @@ public final class BackupFormat {
      * Rotacja kopii: z posortowanych rosnąco nazw plików kopii zwraca te
      * najstarsze, które należy usunąć, żeby zostało co najwyżej keep.
      */
+    /**
+     * Porównanie nazw kopii po dacie osadzonej w nazwie
+     * (…-kopia-yyyyMMdd-HHmmss-SSS.json), nie po prefiksie: od
+     * v0.30.0 prefiks zmienił się z „wiadomosci-piotra-” na
+     * „wiadomosci-cewskiego-”, a leksykograficznie nowy prefiks
+     * sortuje się PRZED starym — rotacja po samej nazwie kasowałaby
+     * najnowsze kopie zamiast najstarszych. Nazwy bez daty idą na
+     * początek (najstarsze), remis rozstrzyga pełna nazwa.
+     */
+    public static int compareBackupNames(String a, String b) {
+        int byDate = backupDateKey(a).compareTo(backupDateKey(b));
+        if (byDate != 0) return byDate;
+        String sa = a == null ? "" : a;
+        String sb = b == null ? "" : b;
+        return sa.compareTo(sb);
+    }
+
+    /** Klucz daty z nazwy kopii: fragment od „-kopia-” bez rozszerzenia. */
+    static String backupDateKey(String name) {
+        if (name == null) return "";
+        int i = name.indexOf("-kopia-");
+        if (i < 0) return "";
+        String tail = name.substring(i + "-kopia-".length());
+        if (tail.endsWith(".json")) {
+            tail = tail.substring(0, tail.length() - ".json".length());
+        }
+        return tail;
+    }
+
     public static List<String> filesToRotate(List<String> sortedNames, int keep) {
         List<String> out = new ArrayList<>();
         if (sortedNames == null || keep < 0) return out;

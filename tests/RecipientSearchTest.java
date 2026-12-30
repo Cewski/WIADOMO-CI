@@ -27,7 +27,7 @@ public class RecipientSearchTest {
 
         // Klucz numeru: +48 / 0048 / spacje / myślniki = ten sam numer
         String k = RecipientSearch.numberKey("600 100 200");
-        check("key +48", k.equals(RecipientSearch.numberKey("+48 511-485-025")));
+        check("key +48", k.equals(RecipientSearch.numberKey("+48 600-100-200")));
         check("key 0048", k.equals(RecipientSearch.numberKey("0048600100200")));
         check("key inny numer", !k.equals(RecipientSearch.numberKey("600100201")));
         check("key nadawca firmowy",
@@ -37,8 +37,8 @@ public class RecipientSearchTest {
         List<RecipientSearch.Candidate> merged = RecipientSearch.merge(Arrays.asList(
                 c("+48600100200", "+48600100200", true, 1000, false),
                 c("Anna", "600 100 200", false, 0, true),
-                c("Maria", "600300400", true, 2000, false),
-                c("Maria", "+48 600 300 400", false, 0, true)));
+                c("Marek", "600300400", true, 2000, false),
+                c("Marek", "+48 600 300 400", false, 0, true)));
         check("merge rozmiar", merged.size() == 2);
         RecipientSearch.Candidate first = merged.get(0);
         check("merge nazwa z kontaktów", first.name.equals("Anna"));

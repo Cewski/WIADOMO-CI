@@ -70,17 +70,17 @@ public class SmsReportAggregationTest {
         SmsReportLogic.Record partial = begin(3);
         sent(partial, 0, true);
         sent(partial, 1, false);
-        check("częściowy błąd = błąd całości",
-                partial.state == SmsReportLogic.FAILED);
+        check("częściowy błąd czeka na raporty wszystkich części",
+                partial.state == SmsReportLogic.SENDING);
         sent(partial, 2, true);
-        check("sukces po błędzie nie cofa stanu",
-                partial.state == SmsReportLogic.FAILED);
+        check("po wszystkich raportach stan częściowy",
+                partial.state == SmsReportLogic.PARTIAL_FAILED);
         check("kod błędu zapisany", partial.lastErrorCode == 2);
         delivered(partial, 0, true);
         delivered(partial, 1, true);
         delivered(partial, 2, true);
-        check("doręczenie po błędzie nie cofa stanu",
-                partial.state == SmsReportLogic.FAILED);
+        check("doręczenie po błędzie częściowym nie cofa stanu",
+                partial.state == SmsReportLogic.PARTIAL_FAILED);
 
         // Doręczenie przed raportami wysłania (implikuje wysyłkę)
         SmsReportLogic.Record early = begin(2);
@@ -99,11 +99,11 @@ public class SmsReportAggregationTest {
         SmsReportLogic.Record delFail = begin(1);
         sent(delFail, 0, true);
         delivered(delFail, 0, false);
-        check("błąd doręczenia zostawia wysłano",
-                delFail.state == SmsReportLogic.SENT);
+        check("błąd doręczenia daje niedoręczono",
+                delFail.state == SmsReportLogic.UNDELIVERED);
         check("duplikat doręczenia po błędzie ignorowany",
                 !delivered(delFail, 0, true)
-                        && delFail.state == SmsReportLogic.SENT);
+                        && delFail.state == SmsReportLogic.UNDELIVERED);
 
         // Błąd jedynej części
         SmsReportLogic.Record failOne = begin(1);
@@ -148,7 +148,7 @@ public class SmsReportAggregationTest {
                 SmsReportLogic.decode(SmsReportLogic.encode(ser));
         check("roundtrip istnieje", back != null);
         check("roundtrip pola", back != null && back.parts == 3
-                && back.state == SmsReportLogic.FAILED
+                && back.state == SmsReportLogic.SENDING
                 && back.scheduledId == 77
                 && back.sentOk.contains(0) && back.sentFail.contains(2)
                 && back.deliveredOk.contains(0)

@@ -87,7 +87,7 @@ public class ScheduledActivity extends Activity {
         back.setOnClickListener(v -> finish());
         header.addView(back);
         TextView title = new TextView(this);
-        title.setText("🕐  Zaplanowane i przypomnienia");
+        title.setText(R.string.title_scheduled);
         title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Ui.onTopBar(this));

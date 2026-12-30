@@ -1,8 +1,8 @@
 # Reguły R8 dla aplikacji Wiadomości.
 #
-# Build release (build-release.sh) woła R8 bezpośrednio, bez Gradle,
-# więc NIE ma automatycznych reguł generowanych z manifestu, które
-# dokłada Android Gradle Plugin. Każdy komponent z
+# Build release przez Gradle (assembleRelease) dokłada reguły
+# z manifestu automatycznie, ale legacy build-release-legacy.sh
+# woła R8 bezpośrednio, bez Gradle. Każdy komponent z
 # AndroidManifest.xml musi być tu wypisany jawnie — inaczej R8
 # zmieni mu nazwę albo usunie go i system nie utworzy komponentu
 # (brak odbioru SMS/MMS, brak alarmów po restarcie, crash przy
@@ -21,6 +21,8 @@
 -keep class pl.piotr.wiadomosci.TrashActivity { *; }
 -keep class pl.piotr.wiadomosci.ScheduledActivity { *; }
 -keep class pl.piotr.wiadomosci.PhotoViewerActivity { *; }
+-keep class pl.piotr.wiadomosci.AboutActivity { *; }
+-keep class pl.piotr.wiadomosci.SimPickerActivity { *; }
 
 # --- Usługi (JobScheduler + RESPOND_VIA_MESSAGE) ---
 -keep class pl.piotr.wiadomosci.ScheduledJobService { *; }

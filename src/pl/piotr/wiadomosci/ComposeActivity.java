@@ -37,6 +37,8 @@ public class ComposeActivity extends Activity {
     private VideoTranscoder.Info pendingVideoInfo;
     private int pendingQuality = MmsQuality.DEFAULT;
     private long pendingImageEstimate = -1;
+    private boolean pendingAnimatedOriginal = false;
+    private boolean pendingAnimatedTooLarge = false;
     private java.io.File cameraVideoFile;
     private Button sendButton;
     private LinearLayout chipBox;
@@ -107,8 +109,8 @@ public class ComposeActivity extends Activity {
 
     /** Menu załącznika MMS: zdjęcie, wideo z galerii albo nagranie kamerą. */
     private void showAttachMenu() {
-        String[] options = {"📷 Zdjęcie z galerii", "🎬 Wideo z galerii",
-                "📹 Nagraj wideo kamerą"};
+        String[] options = {"Zdjęcie z galerii", "Wideo z galerii",
+                "Nagraj wideo kamerą"};
         Ui.dialog(this)
                 .setTitle("Załącz do MMS")
                 .setItems(options, (dialog, which) -> {
@@ -182,17 +184,33 @@ public class ComposeActivity extends Activity {
         pendingImageEstimate = -1;
         new Thread(() -> {
             long size;
+            boolean animatedOriginal = false;
+            boolean animatedTooLarge = false;
             try {
-                size = MmsManager.compressImage(this, uri, quality,
-                        bodyView == null ? ""
+                long animatedSize = MmsManager.animatedSize(this, uri);
+                int budget = MmsQuality.mediaBudgetBytes(quality,
+                        (bodyView == null ? ""
+                                : bodyView.getText().toString()).getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+                if (animatedSize > 0 && animatedSize <= budget) {
+                    size = animatedSize;
+                    animatedOriginal = true;
+                } else {
+                    animatedTooLarge = animatedSize > budget;
+                    size = MmsManager.compressImage(this, uri, quality,
+                            bodyView == null ? ""
                                 : bodyView.getText().toString()).length;
+                }
             } catch (Exception e) {
                 size = -2;
             }
+            final boolean readyAnimatedOriginal = animatedOriginal;
+            final boolean readyAnimatedTooLarge = animatedTooLarge;
             final long result = size;
             runOnUiThread(() -> {
                 if (!uri.equals(pendingImage) || quality != pendingQuality) return;
                 pendingImageEstimate = result;
+                pendingAnimatedOriginal = readyAnimatedOriginal;
+                pendingAnimatedTooLarge = readyAnimatedTooLarge;
                 showAttachPreview();
             });
         }).start();
@@ -283,6 +301,9 @@ public class ComposeActivity extends Activity {
     private void showAttachPreview() {
         if (attachPreviewBox == null) return;
         attachPreviewBox.removeAllViews();
+        attachPreviewBox.setBackground(Ui.cardBg(this, Ui.surface(this), 20));
+        attachPreviewBox.setPadding(Util.dp(this, 12), Util.dp(this, 8),
+                Util.dp(this, 8), Util.dp(this, 8));
         if (sendButton != null) {
             sendButton.setText(pendingVideo != null ? "Wyślij MMS z wideo"
                     : pendingImage != null ? "Wyślij MMS ze zdjęciem"
@@ -306,7 +327,7 @@ public class ComposeActivity extends Activity {
             play.setTextSize(20);
             play.setTextColor(Color.WHITE);
             play.setGravity(Gravity.CENTER);
-            play.setBackground(Ui.oval(Color.argb(140, 0, 0, 0)));
+            play.setBackground(Ui.oval(this, Color.argb(140, 0, 0, 0)));
             play.setMinWidth(Util.dp(this, 48));
             play.setMinHeight(Util.dp(this, 48));
             play.setContentDescription("Odtwórz załączone wideo");
@@ -317,17 +338,27 @@ public class ComposeActivity extends Activity {
             attachPreviewBox.addView(thumbBox);
             TextView label = new TextView(this);
             label.setText(pendingVideoInfo == null
-                    ? "  🎬 Wideo MMS (jakość " + MmsQuality.name(pendingQuality)
-                            + ") — sprawdzanie rozmiaru i jakości…  "
-                    : "  🎬 " + pendingVideoInfo.message + "  ");
-            label.setTextSize(13);
+                    ? "Wideo MMS (jakość " + MmsQuality.name(pendingQuality)
+                            + ") — sprawdzanie rozmiaru i jakości…"
+                    : pendingVideoInfo.message);
+            label.setTextSize(13.5f);
+            label.setLineSpacing(0, 1.2f);
+            label.setPadding(Util.dp(this, 10), 0, Util.dp(this, 4), 0);
             label.setTextColor(Ui.text(this));
             attachPreviewBox.addView(label, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         } else {
-            ImageView iv = new ImageView(this);
+            AnimatedImages.AnimImageView iv =
+                    new AnimatedImages.AnimImageView(this);
             iv.setAdjustViewBounds(true);
             iv.setMaxHeight(Util.dp(this, 140));
+            iv.setMinimumWidth(Util.dp(this, 110));
+            iv.setMinimumHeight(Util.dp(this, 80));
+            String pendingMime = getContentResolver().getType(pendingImage);
+            if (AnimatedImages.maybeAnimatedMime(pendingMime)) {
+                AnimatedImages.loadPreview(iv, pendingImage, pendingMime,
+                        Util.dp(this, 220), null);
+            }
             // Podgląd dekodujemy z ograniczeniem wymiarów (bounds +
             // próbkowanie do ok. 512 px): pełna rozdzielczość zdjęcia
             // 200 MP na wątku UI groziła OOM przy każdym odświeżeniu
@@ -352,26 +383,32 @@ public class ComposeActivity extends Activity {
                     }
                 }
             } catch (Exception ignored) {}
-            iv.setContentDescription("Podgląd załączonego zdjęcia MMS");
+            iv.setContentDescription(AnimatedImages.maybeAnimatedMime(pendingMime) ? "Podgląd załączonej animacji MMS" : "Podgląd załączonego zdjęcia MMS");
             attachPreviewBox.addView(iv);
             TextView label = new TextView(this);
-            label.setText("  📷 Zdjęcie MMS, jakość "
+            label.setText((pendingAnimatedOriginal ? "Animacja MMS (oryginał), jakość "
+                    : pendingAnimatedTooLarge ? "Animacja za duża na MMS — pójdzie statyczne zdjęcie, jakość "
+                    : "Zdjęcie MMS, jakość ")
                     + MmsQuality.name(pendingQuality) + " — "
                     + (pendingImageEstimate > 0
                             ? "ok. " + VideoPlan.formatSize(pendingImageEstimate)
                                     + " po kompresji"
                             : pendingImageEstimate == -2
                                     ? "nie udało się oszacować rozmiaru"
-                                    : "szacowanie rozmiaru…")
-                    + "  ");
-            label.setTextSize(13);
+                                    : "szacowanie rozmiaru…"));
+            label.setTextSize(13.5f);
+            label.setLineSpacing(0, 1.2f);
+            label.setPadding(Util.dp(this, 10), 0, Util.dp(this, 4), 0);
             label.setTextColor(Ui.text(this));
             attachPreviewBox.addView(label, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
         TextView qualityButton = new TextView(this);
         qualityButton.setText("Jakość: " + MmsQuality.name(pendingQuality) + " ▾");
-        qualityButton.setTextSize(13);
+        qualityButton.setTextSize(13.5f);
+        qualityButton.setTypeface(Typeface.DEFAULT_BOLD);
+        qualityButton.setBackground(Ui.ripple(this, Ui.surface(this), 14));
+        qualityButton.setFocusable(true);
         qualityButton.setTextColor(Ui.accentText(this));
         qualityButton.setGravity(Gravity.CENTER);
         qualityButton.setMinWidth(Util.dp(this, 48));
@@ -385,7 +422,10 @@ public class ComposeActivity extends Activity {
         attachPreviewBox.addView(qualityButton);
         TextView remove = new TextView(this);
         remove.setText("✕ Usuń");
-        remove.setTextSize(13);
+        remove.setTextSize(13.5f);
+        remove.setTypeface(Typeface.DEFAULT_BOLD);
+        remove.setBackground(Ui.ripple(this, Ui.surface(this), 14));
+        remove.setFocusable(true);
         remove.setTextColor(Ui.accentText(this));
         remove.setGravity(Gravity.CENTER);
         remove.setMinWidth(Util.dp(this, 48));
@@ -420,11 +460,16 @@ public class ComposeActivity extends Activity {
         back.setMinHeight(Util.dp(this, 48));
         back.setPadding(Util.dp(this, 8), Util.dp(this, 2), Util.dp(this, 10), Util.dp(this, 2));
         back.setContentDescription("Wróć");
+        back.setBackground(Ui.ripple(this, Ui.topBar(this), 24));
+        back.setFocusable(true);
         back.setOnClickListener(v -> onBackPressed());
         header.addView(back);
         titleView = new TextView(this);
-        titleView.setText("Nowa wiadomość");
-        titleView.setTextSize(20);
+        titleView.setText(R.string.title_new_message);
+        titleView.setTextSize(Ui.titleSize(this, 20));
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleView.setLetterSpacing(-0.01f);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
         titleView.setTextColor(Ui.onTopBar(this));
         header.addView(titleView);
@@ -435,8 +480,8 @@ public class ComposeActivity extends Activity {
         // telefonu do kliknięcia; ręczny numer też z wyszukiwarki.
         pickerBox = new LinearLayout(this);
         pickerBox.setOrientation(LinearLayout.VERTICAL);
-        pickerBox.setPadding(Util.dp(this, 12), Util.dp(this, 10),
-                Util.dp(this, 12), Util.dp(this, 8));
+        pickerBox.setPadding(Util.dp(this, 16), Util.dp(this, 12),
+                Util.dp(this, 16), Util.dp(this, 8));
 
         numberView = new EditText(this);
         numberView.setHint("Szukaj: numer lub nazwa kontaktu");
@@ -447,18 +492,20 @@ public class ComposeActivity extends Activity {
                 android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         numberView.setContentDescription(
                 "Szukaj odbiorcy: wpisz numer telefonu lub nazwę kontaktu");
+        numberView.setTextSize(16);
+        numberView.setMinHeight(Util.dp(this, 52));
         numberView.setTextColor(Ui.text(this));
         numberView.setHintTextColor(Ui.muted(this));
-        numberView.setBackground(Ui.rounded(this, Ui.surfaceVariant(this), 28));
-        numberView.setPadding(Util.dp(this, 14), Util.dp(this, 10),
-                Util.dp(this, 14), Util.dp(this, 10));
+        numberView.setBackground(Ui.fieldBg(this));
+        numberView.setPadding(Util.dp(this, 16), Util.dp(this, 12),
+                Util.dp(this, 16), Util.dp(this, 12));
         pickerBox.addView(numberView);
 
         suggestionsLabel = new TextView(this);
-        suggestionsLabel.setTextSize(12.5f);
+        suggestionsLabel.setTextSize(13);
         suggestionsLabel.setTextColor(Ui.muted(this));
-        suggestionsLabel.setPadding(Util.dp(this, 4), Util.dp(this, 6),
-                Util.dp(this, 4), Util.dp(this, 2));
+        suggestionsLabel.setPadding(Util.dp(this, 4), Util.dp(this, 10),
+                Util.dp(this, 4), Util.dp(this, 4));
         suggestionsLabel.setVisibility(View.GONE);
         pickerBox.addView(suggestionsLabel);
 
@@ -498,8 +545,8 @@ public class ComposeActivity extends Activity {
         // ---- Krok 2: pisanie do wybranego odbiorcy (chip na górze) ----
         composeBox = new LinearLayout(this);
         composeBox.setOrientation(LinearLayout.VERTICAL);
-        composeBox.setPadding(Util.dp(this, 12), Util.dp(this, 10),
-                Util.dp(this, 12), Util.dp(this, 8));
+        composeBox.setPadding(Util.dp(this, 16), Util.dp(this, 12),
+                Util.dp(this, 16), Util.dp(this, 12));
         composeBox.setVisibility(View.GONE);
 
         chipBox = new LinearLayout(this);
@@ -510,24 +557,27 @@ public class ComposeActivity extends Activity {
 
         // Licznik znaków nad polem pisania (v0.15.0).
         TextView counter = new TextView(this);
-        counter.setTextSize(12);
+        counter.setTextSize(12.5f);
         counter.setTextColor(Ui.muted(this));
         counter.setGravity(Gravity.END);
         counter.setPadding(0, Util.dp(this, 4), Util.dp(this, 2), Util.dp(this, 2));
         counter.setVisibility(Prefs.getBool(this, Prefs.COUNTER, true)
                 ? android.view.View.VISIBLE : android.view.View.GONE);
-        counter.setText(Util.counterText(""));
+        counter.setText(Util.counterText("", Prefs.getString(this, Prefs.SIGNATURE, "")));
         composeBox.addView(counter);
 
         bodyView = new EditText(this);
-        bodyView.setHint("Treść wiadomości…");
+        bodyView.setHint(R.string.hint_message_sms);
+        Ui.styleMessageInput(this, bodyView);
         bodyView.setMinLines(4);
         bodyView.setGravity(Gravity.TOP);
+        bodyView.setTextSize(16);
+        bodyView.setLineSpacing(0, 1.2f);
         bodyView.setTextColor(Ui.text(this));
         bodyView.setHintTextColor(Ui.muted(this));
-        bodyView.setBackground(Ui.rounded(this, Ui.surface(this), 24));
-        bodyView.setPadding(Util.dp(this, 14), Util.dp(this, 10),
-                Util.dp(this, 14), Util.dp(this, 10));
+        bodyView.setBackground(Ui.inputBg(this));
+        bodyView.setPadding(Util.dp(this, 16), Util.dp(this, 12),
+                Util.dp(this, 16), Util.dp(this, 12));
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         bodyLp.topMargin = Util.dp(this, 2);
@@ -543,11 +593,13 @@ public class ComposeActivity extends Activity {
         composeBox.addView(attachPreviewBox, previewLp);
 
         Button attach = new Button(this);
-        attach.setText("📎 Załącz zdjęcie lub wideo (MMS)");
-        attach.setMinHeight(Util.dp(this, 48));
+        attach.setText("Załącz zdjęcie lub wideo (MMS)");
+        attach.setTextSize(15);
+        attach.setAllCaps(false);
+        attach.setMinHeight(Util.dp(this, 52));
         attach.setContentDescription("Załącz zdjęcie lub wideo MMS");
         attach.setTextColor(Ui.accentText(this));
-        attach.setBackground(Ui.ripple(this, Ui.surfaceVariant(this), 24));
+        attach.setBackground(Ui.cardRipple(this, Ui.surfaceVariant(this), 24));
         attach.setOnClickListener(v -> showAttachMenu());
         LinearLayout.LayoutParams attachLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -555,11 +607,13 @@ public class ComposeActivity extends Activity {
         composeBox.addView(attach, attachLp);
 
         Button schedule = new Button(this);
-        schedule.setText("🕐 Zaplanuj wysyłkę SMS…");
-        schedule.setMinHeight(Util.dp(this, 48));
+        schedule.setText("Zaplanuj wysyłkę SMS…");
+        schedule.setTextSize(15);
+        schedule.setAllCaps(false);
+        schedule.setMinHeight(Util.dp(this, 52));
         schedule.setContentDescription("Zaplanuj wysyłkę wiadomości SMS na później");
         schedule.setTextColor(Ui.accentText(this));
-        schedule.setBackground(Ui.ripple(this, Ui.surfaceVariant(this), 24));
+        schedule.setBackground(Ui.cardRipple(this, Ui.surfaceVariant(this), 24));
         schedule.setOnClickListener(v -> scheduleMessage());
         LinearLayout.LayoutParams scheduleLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -569,7 +623,10 @@ public class ComposeActivity extends Activity {
         Button send = new Button(this);
         sendButton = send;
         send.setText("Wyślij SMS");
-        send.setMinHeight(Util.dp(this, 48));
+        send.setTextSize(15);
+        send.setTypeface(Typeface.DEFAULT_BOLD);
+        send.setAllCaps(false);
+        send.setMinHeight(Util.dp(this, 52));
         send.setTextColor(Ui.onAccent(this));
         send.setBackground(Ui.ripple(this, Ui.accent(this), 24));
         send.setOnClickListener(v -> send());
@@ -580,7 +637,7 @@ public class ComposeActivity extends Activity {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(android.text.Editable s) {
-                counter.setText(Util.counterText(s.toString()));
+                counter.setText(Util.counterText(s.toString(), Prefs.getString(ComposeActivity.this, Prefs.SIGNATURE, "")));
             }
         });
         if (Prefs.getBool(this, Prefs.ENTER_SEND, false)) {
@@ -635,7 +692,7 @@ public class ComposeActivity extends Activity {
         settingNumberProgrammatically = true;
         numberView.setText("");
         settingNumberProgrammatically = false;
-        titleView.setText("Nowa wiadomość");
+        titleView.setText(R.string.title_new_message);
         composeBox.setVisibility(View.GONE);
         pickerBox.setVisibility(View.VISIBLE);
         scheduleSuggestions();
@@ -842,7 +899,7 @@ public class ComposeActivity extends Activity {
         }
         if (noContacts) {
             suggestionsBox.addView(infoRow(
-                    "ℹ️ Bez dostępu do kontaktów lista pokazuje tylko "
+                    "Bez dostępu do kontaktów lista pokazuje tylko "
                             + "ostatnie rozmowy. Kliknij, aby zezwolić na "
                             + "kontakty i widzieć też książkę telefoniczną.",
                     v -> requestPermissions(
@@ -856,25 +913,31 @@ public class ComposeActivity extends Activity {
     private View sectionHeader(String text) {
         TextView header = new TextView(this);
         header.setText(text);
-        header.setTextSize(13);
-        header.setTypeface(Typeface.DEFAULT_BOLD);
-        header.setTextColor(Ui.accentText(this));
-        header.setPadding(Util.dp(this, 4), Util.dp(this, 10),
-                Util.dp(this, 4), Util.dp(this, 2));
+        Ui.styleSectionLabel(this, header);
         return header;
     }
 
     private View infoRow(String text, View.OnClickListener onClick) {
         TextView info = new TextView(this);
         info.setText(text);
-        info.setTextSize(12.5f);
+        info.setTextSize(13.5f);
         info.setTextColor(Ui.muted(this));
-        info.setPadding(Util.dp(this, 10), Util.dp(this, 8),
-                Util.dp(this, 10), Util.dp(this, 8));
-        info.setMinHeight(Util.dp(this, 48));
+        info.setLineSpacing(0, 1.25f);
+        info.setPadding(Util.dp(this, 16), Util.dp(this, 12),
+                Util.dp(this, 16), Util.dp(this, 12));
+        info.setMinHeight(Util.dp(this, 52));
         info.setGravity(Gravity.CENTER_VERTICAL);
+        info.setBackground(onClick != null
+                ? Ui.cardRipple(this, Ui.surface(this), 20)
+                : Ui.cardBg(this, Ui.surface(this), 20));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Util.dp(this, 8);
+        info.setLayoutParams(lp);
         if (onClick != null) {
             info.setContentDescription("Zezwól na dostęp do kontaktów");
+            info.setFocusable(true);
             info.setOnClickListener(onClick);
         }
         return info;
@@ -895,21 +958,23 @@ public class ComposeActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(Ui.ripple(this, Ui.surface(this), 20));
-        row.setPadding(Util.dp(this, 8), Util.dp(this, 5),
-                Util.dp(this, 10), Util.dp(this, 5));
-        row.setMinimumHeight(Util.dp(this, 54));
+        row.setBackground(Ui.cardRipple(this, Ui.surface(this), 20));
+        Ui.applyShadow(this, row, Ui.cardElevationDp(this));
+        row.setFocusable(true);
+        row.setPadding(Util.dp(this, 12), Ui.pad(this, 8),
+                Util.dp(this, 12), Ui.pad(this, 8));
+        row.setMinimumHeight(Math.max(Util.dp(this, 48), Ui.pad(this, 60)));
         row.setContentDescription("Wybierz odbiorcę " + cand.name + ", " + cand.number
                 + (cand.recent ? ", ostatnia rozmowa" : ""));
-        row.addView(Ui.avatar(this, cand.name, 40));
+        row.addView(Avatars.view(this, cand.name, cand.number, 40));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        textsLp.leftMargin = Util.dp(this, 8);
+        textsLp.leftMargin = Util.dp(this, 12);
         TextView name = new TextView(this);
         name.setText(cand.name);
-        name.setTextSize(15.5f);
+        name.setTextSize(16);
         name.setTextColor(Ui.text(this));
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -921,7 +986,8 @@ public class ComposeActivity extends Activity {
             sub.setText(cand.number
                     + (cand.recent ? "  ·  ostatnia rozmowa" : ""));
         }
-        sub.setTextSize(12.5f);
+        sub.setTextSize(13);
+        sub.setPadding(0, Util.dp(this, 1), 0, 0);
         sub.setTextColor(cand.recent ? Ui.accentText(this) : Ui.muted(this));
         sub.setSingleLine(true);
         sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -945,15 +1011,15 @@ public class ComposeActivity extends Activity {
         LinearLayout chip = new LinearLayout(this);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
-        chip.setBackground(Ui.rounded(this, Ui.primaryContainer(this), 24));
-        chip.setPadding(Util.dp(this, 6), Util.dp(this, 4),
-                Util.dp(this, 8), Util.dp(this, 4));
-        chip.addView(Ui.avatar(this, cand.name, 30));
+        chip.setBackground(Ui.cardBg(this, Ui.primaryContainer(this), 24));
+        chip.setPadding(Util.dp(this, 8), Util.dp(this, 6),
+                Util.dp(this, 4), Util.dp(this, 6));
+        chip.addView(Avatars.view(this, cand.name, cand.number, 32));
         TextView label = new TextView(this);
         label.setText(cand.name.equals(cand.number)
                 ? "  " + cand.number + "  "
                 : "  " + cand.name + "  ·  " + cand.number + "  ");
-        label.setTextSize(14);
+        label.setTextSize(14.5f);
         label.setTextColor(Ui.onPrimaryContainer(this));
         label.setSingleLine(true);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -968,6 +1034,8 @@ public class ComposeActivity extends Activity {
         remove.setMinHeight(Util.dp(this, 48));
         remove.setContentDescription(
                 "Zmień odbiorcę (obecnie " + cand.name + ")");
+        remove.setBackground(Ui.ripple(this, Ui.primaryContainer(this), 24));
+        remove.setFocusable(true);
         remove.setOnClickListener(v -> showPicker());
         chip.addView(remove);
         chipBox.addView(chip, new LinearLayout.LayoutParams(

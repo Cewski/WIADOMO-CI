@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tylko HTTPS: aplikacja nie wykonuje połączeń cleartext (HTTP).
+  Jedyny ruch sieciowy z procesu aplikacji to opcjonalny podgląd linków
+  (LinkPreview), który dodatkowo w kodzie dopuszcza wyłącznie https.
+  Wysyłka/pobieranie MMS idzie przez systemową usługę MMS
+  (SmsManager.sendMultimediaMessage/downloadMultimediaMessage),
+  więc adres MMSC operatora (często http) nie podlega tej konfiguracji.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

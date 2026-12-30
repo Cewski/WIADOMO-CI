@@ -1,16 +1,11 @@
-<!-- Publikacja przez GitHub Pages: włącz Pages dla gałęzi main
-     (Settings → Pages), a ten plik będzie dostępny pod adresem
-     https://<uzytkownik>.github.io/<repozytorium>/PRIVACY_POLICY
-     (po uzupełnieniu TODO poniżej i usunięciu nagłówka szkicu). -->
-
 # Polityka prywatności — Wiadomości / Privacy Policy
 
 *Szkic do opublikowania pod publicznym adresem URL (wymóg Google Play).
-Przed publikacją twórca uzupełnia poniższe dane i usuwa ten nagłówek
+Przed publikacją Cewski uzupełnia poniższe dane i usuwa ten nagłówek
 szkicu wraz z listą TODO — opublikowana wersja nie może zawierać
 znaczników `[UZUPEŁNIJ: …]`.*
 
-*TODO przed publikacją (tylko twórca może podać te dane):*
+*TODO przed publikacją (tylko Cewski może podać te dane):*
 
 - *adres e-mail twórcy: `[UZUPEŁNIJ: adres e-mail twórcy]`*
 - *data wejścia w życie: `[UZUPEŁNIJ: data]`*
@@ -113,7 +108,12 @@ Aplikacja prosi tylko o uprawnienia potrzebne do funkcji SMS/MMS:
 odczyt, wysyłanie i odbiór SMS/MMS, kontakty (nazwy rozmówców),
 powiadomienia, internet (MMS i opcjonalny podgląd linków), mikrofon
 (tylko nagrywanie wiadomości głosowych na żądanie użytkownika) oraz
-`RECEIVE_BOOT_COMPLETED` i `SCHEDULE_EXACT_ALARM` — wyłącznie do
+`READ_PHONE_STATE` — wyłącznie na ekranie wyboru karty SIM
+w ustawieniach, aby pokazać listę aktywnych kart (slot i nazwę
+operatora) do wysyłki SMS/MMS; o zgodę aplikacja prosi dopiero na
+tym ekranie, numeru telefonu nie odczytuje, a bez zgody działa
+karta systemowa — oraz `RECEIVE_BOOT_COMPLETED`
+i `SCHEDULE_EXACT_ALARM` — wyłącznie do
 wysyłki wiadomości zaplanowanych przez użytkownika o wybranej
 godzinie i do przypomnień o rozmowach ustawionych przez użytkownika,
 także po restarcie telefonu (dokładne alarmy wymagają dodatkowej
@@ -228,7 +228,11 @@ messages on the device.
 The app requests only permissions needed for SMS/MMS functionality:
 reading, sending and receiving SMS/MMS, contacts (conversation names),
 notifications, internet (MMS and optional link previews), the
-microphone (only recording voice messages at your request), and
+microphone (only recording voice messages at your request),
+`READ_PHONE_STATE` — only on the SIM card picker screen in settings,
+to list active cards (slot and carrier name) for sending SMS/MMS;
+permission is requested only on that screen, your phone number is
+not read, and without it the system card is used — and
 `RECEIVE_BOOT_COMPLETED` plus `SCHEDULE_EXACT_ALARM` — only to send
 messages you scheduled for a chosen time and to show conversation
 reminders you set, including after a phone restart (exact alarms

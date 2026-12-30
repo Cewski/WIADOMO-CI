@@ -225,12 +225,113 @@ public final class MmsManager {
     public static long sendImageMms(Context ctx, String address, String text,
                                     Uri imageUri, int quality) throws Exception {
         quality = MmsQuality.safe(quality);
-        byte[] jpeg = compressImage(ctx, imageUri, quality, text);
+        // Animowany GIF/WebP (v0.32.0): oryginał bez spłaszczania do
+        // JPEG, gdy mieści się w budżecie jakości i limicie operatora.
+        // Za duży oryginał idzie jako statyczne zdjęcie — podgląd
+        // załącznika uprzedza o tym przed wysyłką.
+        AnimatedOriginal animated = animatedOriginal(ctx, imageUri, quality, text);
         String retryId = MmsQuality.shouldOfferRetryInHigh(quality)
                 ? MmsRetry.saveSource(ctx, imageUri, MmsRetry.KIND_IMAGE,
                         address, text, quality) : null;
+        if (animated != null) {
+            boolean gif = "image/gif".equals(animated.mime);
+            return sendMediaMms(ctx, address, text, animated.bytes,
+                    animated.mime, gif ? "animacja.gif" : "animacja.webp",
+                    "<animacja>", retryId, quality);
+        }
+        byte[] jpeg = compressImage(ctx, imageUri, quality, text);
         return sendMediaMms(ctx, address, text, jpeg, "image/jpeg",
                 "zdjecie.jpg", "<zdjecie>", retryId, quality);
+    }
+
+    /** Oryginalne bajty animowanego obrazu mieszczące się w limicie. */
+    static final class AnimatedOriginal {
+        final byte[] bytes;
+        final String mime;
+        AnimatedOriginal(byte[] bytes, String mime) {
+            this.bytes = bytes;
+            this.mime = mime;
+        }
+    }
+
+    /**
+     * Wykrywa animowany GIF/WebP i zwraca oryginał, gdy zmieści się
+     * w budżecie MMS; inaczej null (statyczna kompresja JPEG).
+     * Poza wątkiem UI.
+     */
+    static AnimatedOriginal animatedOriginal(Context ctx, Uri uri,
+                                             int quality, String text) {
+        try {
+            int budget = MmsQuality.mediaBudgetBytes(quality, textBytes(text));
+            long carrierLimit = carrierMaxMessageSizeBytes(ctx);
+            if (SimLogic.carrierLimitApplies(
+                    MmsQuality.hardLimitBytes(quality), carrierLimit)) {
+                int carrierBudget = (int) Math.max(32 * 1024,
+                        carrierLimit - MmsQuality.HEADER_RESERVE_BYTES
+                                - textBytes(text));
+                budget = Math.min(budget, carrierBudget);
+            }
+            byte[] head = AnimatedImages.readHead(ctx, uri, 64 * 1024);
+            if (head == null || !AnimatedImages.isAnimatedBytes(head)) {
+                // Nagłówek mógł nie objąć drugiej klatki dużego GIF-a:
+                // sam typ GIF/WebP z providera też kwalifikuje do próby.
+                String type = ctx.getContentResolver().getType(uri);
+                if (!AnimatedImages.maybeAnimatedMime(type)
+                        || !(AnimatedImages.isGif(head)
+                                || AnimatedImages.isWebp(head))) {
+                    return null;
+                }
+            }
+            byte[] bytes;
+            try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+                if (in == null) return null;
+                java.io.ByteArrayOutputStream out =
+                        new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    if (out.size() > budget) return null;
+                }
+                bytes = out.toByteArray();
+            }
+            if (!AnimatedImages.isAnimatedBytes(bytes)) return null;
+            String mime = AnimatedImages.isGif(bytes)
+                    ? "image/gif" : "image/webp";
+            return new AnimatedOriginal(bytes, mime);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Rozmiar oryginału animacji albo -1, gdy obraz nie jest animowany. */
+    public static long animatedSize(Context ctx, Uri uri) {
+        try {
+            byte[] head = AnimatedImages.readHead(ctx, uri, 64 * 1024);
+            String type = ctx.getContentResolver().getType(uri);
+            boolean animated = AnimatedImages.isAnimatedBytes(head)
+                    || (AnimatedImages.maybeAnimatedMime(type)
+                            && (AnimatedImages.isGif(head)
+                                    || AnimatedImages.isWebp(head)));
+            if (!animated) return -1;
+            try (android.database.Cursor c = ctx.getContentResolver().query(
+                    uri, new String[]{android.provider.OpenableColumns.SIZE},
+                    null, null, null)) {
+                if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                    return c.getLong(0);
+                }
+            }
+            long total = 0;
+            try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+                if (in == null) return -1;
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) total += n;
+            }
+            return total;
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     /**
@@ -887,8 +988,10 @@ public final class MmsManager {
         String from = !parsed.from.isEmpty() ? parsed.from : fallbackFrom;
         if (from == null || from.isEmpty()) from = "Nieznany nadawca";
         String subject = !parsed.subject.isEmpty() ? parsed.subject : fallbackSubject;
-        long dateSec = parsed.dateSec > 0 ? parsed.dateSec
-                : System.currentTimeMillis() / 1000L;
+        long nowMs = System.currentTimeMillis();
+        long dateSec = parsed.dateSec > 0
+                ? SmsSendLogic.saneIncomingDate(parsed.dateSec * 1000L, nowMs) / 1000L
+                : nowMs / 1000L;
         long threadId = Telephony.Threads.getOrCreateThreadId(ctx, from);
         if (!Util.isDefaultSmsApp(ctx)) return threadId;
 
@@ -1603,7 +1706,6 @@ public final class MmsManager {
                     long nowMs = System.currentTimeMillis();
                     for (MmsPendingLogic.Entry e : entries) {
                         if (e.state != MmsPendingLogic.STATE_EXPIRED
-                                && e.state != MmsPendingLogic.STATE_DOWNLOADING
                                 && e.attempts < MmsPendingLogic.MAX_AUTO_ATTEMPTS
                                 && !MmsPendingLogic.isExpired(e, nowMs)) {
                             hasLivePending = true;

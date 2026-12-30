@@ -1480,12 +1480,13 @@ public final class MmsPdu {
         }
     }
 
-    /** Rozpoznaje format zdjęcia po pierwszych bajtach (JPEG/PNG/GIF). */
+    /** Rozpoznaje format zdjęcia po pierwszych bajtach (JPEG/PNG/GIF/WebP). */
     static String sniffImageType(byte[] d) {
         if (d == null || d.length < 4) return null;
         if ((d[0] & 0xFF) == 0xFF && (d[1] & 0xFF) == 0xD8) return "image/jpeg";
         if ((d[0] & 0xFF) == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') return "image/png";
-        if (d[0] == 'G' && d[1] == 'I' && d[2] == 'F') return "image/gif";
+        if (AnimatedImages.isGif(d)) return "image/gif";
+        if (AnimatedImages.isWebp(d)) return "image/webp";
         return null;
     }
 
@@ -1571,6 +1572,7 @@ public final class MmsPdu {
         if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
         if (n.endsWith(".png")) return "image/png";
         if (n.endsWith(".gif")) return "image/gif";
+        if (n.endsWith(".webp")) return "image/webp";
         if (n.endsWith(".amr")) return "audio/amr";
         if (n.endsWith(".m4a")) return "audio/mp4";
         if (n.endsWith(".mp3")) return "audio/mpeg";

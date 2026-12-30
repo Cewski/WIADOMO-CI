@@ -17,7 +17,9 @@ import java.util.TreeMap;
  * Kodowanie koloru: -1 = domyślny (globalny), 0..8 = kolor palety
  * (Palette.COLOR_NAMES), 100+indeks = gotowy motyw (Palette.THEME_NAMES).
  * Kodowanie tła: -1 = domyślne (globalne ustawienie), 0 = brak wzoru,
- * 1 = kwadraciki, 2 = zygzaki, 3 = siatka, 4 = ukośne linie.
+ * 1 = kwadraciki, 2 = zygzaki, 3 = siatka, 4 = ukośne linie,
+ * 5 = gradient błękitny, 6 = gradient zielony, 7 = gradient
+ * beżowy (gradienty v0.31.0, rysowane w ChatBackground).
  * Osobne zdjęcie rozmowy to osobna flaga (Appearance.ownPhoto):
  * gdy jest włączona i plik zdjęcia istnieje, wygrywa z tłem
  * globalnym; gdy pliku brakuje, obowiązuje fallback globalny
@@ -35,10 +37,20 @@ public final class ThreadAppearanceLogic {
     public static final int BG_WAVES = 2;
     public static final int BG_GRID = 3;
     public static final int BG_DIAGONAL = 4;
+    public static final int BG_GRADIENT_BLUE = 5;
+    public static final int BG_GRADIENT_GREEN = 6;
+    public static final int BG_GRADIENT_BEIGE = 7;
+
+    /** Czy kod tła to gotowy gradient (v0.31.0). */
+    public static boolean isGradient(int background) {
+        return background >= BG_GRADIENT_BLUE
+                && background <= BG_GRADIENT_BEIGE;
+    }
 
     /** Nazwy wzorów tła rozmowy (indeks = kod tła bez BG_DEFAULT). */
     public static final String[] BG_NAMES = {
             "Brak (gładkie tło)", "Kwadraciki", "Zygzaki", "Siatka", "Ukośne linie",
+            "Gradient błękitny", "Gradient zielony", "Gradient beżowy",
     };
 
     /** Wygląd jednej rozmowy. */
@@ -165,7 +177,7 @@ public final class ThreadAppearanceLogic {
 
     /**
      * Skuteczny wzór tła: ustawienie rozmowy wygrywa z globalnym,
-     * chyba że rozmowa ma „domyślne”. Zwraca kod 0..4.
+     * chyba że rozmowa ma „domyślne”. Zwraca kod 0..7.
      */
     public static int effectiveBackground(int threadBackground, int globalBackground) {
         int t = safeBackground(threadBackground);

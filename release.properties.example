@@ -1,0 +1,10 @@
+# Przykład konfiguracji podpisu release — skopiuj POZA repozytorium do
+# ~/.config/wiadomosci/release.properties i uzupełnij ścieżkę oraz alias
+# własnego klucza. Tego pliku (release.properties) nie commituj.
+#
+# HASEŁ TU NIE WPISUJEMY — hasła podaje się tylko przez zmienne
+# środowiskowe RELEASE_KS_PASS / RELEASE_KEY_PASS albo interaktywnie
+# podczas builda. Wpisy z hasłami w pliku konfiguracyjnym są ignorowane
+# z ostrzeżeniem (patrz signing-common.sh).
+keystore=/sciezka/do/twojego/klucza-release.jks
+keyAlias=twoj-alias

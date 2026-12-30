@@ -1,30 +1,15 @@
-# Artefakty budowania
-build/
-*.apk
-*.aab
-*.dex
-*.class
-
-# Lokalne narzędzia (JDK / Android SDK)
-tools/
-
-# Klucze podpisu i sekrety — NIGDY nie commituj
-*.keystore
+# Sekrety podpisu release — nigdy do repozytorium.
+# Klucz Cewskiego i jego konfiguracja żyją poza repo
+# (~/.config/wiadomosci/release.properties); hasła tylko ze środowiska.
 *.jks
-*.pem
-*.key
-keystore.properties
+*.keystore
+release.properties
 local.properties
-.env
 
-# Dane osobiste i kopie zapasowe
-*.json.bak
-backup*.json
-przywrocenie*.json
+# Gradle: katalogi robocze (wrapper gradlew/gradle/wrapper jest w repo).
+.gradle/
+build-gradle/
 
-# Edytory / system
-.idea/
-.vscode/
-*.iml
-.DS_Store
-Thumbs.db
+# Lokalne repo zależności dla środowiska bez dostępu TCP z JVM
+# (sandbox Muse) — pobierane lokalnie, nie część repozytorium.
+tools/local-maven/

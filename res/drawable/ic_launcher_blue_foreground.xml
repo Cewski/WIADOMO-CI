@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dymek ikony niebieskiej (propozycja 1) v0.32.0. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#000000" android:fillAlpha="0.18" android:pathData="M38,32h32a10,10 0,0 1,10 10v14a10,10 0,0 1,-10 10H56l-14,12v-12h-4a10,10 0,0 1,-10 -10V42a10,10 0,0 1,10 -10z" />
+    <path android:pathData="M36,29h32a10,10 0,0 1,10 10v14a10,10 0,0 1,-10 10H54l-14,12v-12h-4a10,10 0,0 1,-10 -10V39a10,10 0,0 1,10 -10z">
+        <aapt:attr name="android:fillColor"><gradient android:startX="26" android:startY="29" android:endX="78" android:endY="75" android:startColor="#FFFFFF" android:endColor="#E8F3FF" android:type="linear" /></aapt:attr>
+    </path>
+    <path android:fillColor="#0A2A6E" android:pathData="M40,41a5,5 0,1 0,0.01 0z" />
+    <path android:fillColor="#0A6ED1" android:pathData="M52,41a5,5 0,1 0,0.01 0z" />
+    <path android:fillColor="#12A5E5" android:pathData="M64,41a5,5 0,1 0,0.01 0z" />
+</vector>

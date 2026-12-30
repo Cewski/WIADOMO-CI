@@ -1,6 +1,5 @@
 package pl.piotr.wiadomosci;
 
-import android.app.NotificationManager;
 import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -24,7 +23,14 @@ import android.widget.Toast;
 public class NotificationActionReceiver extends BroadcastReceiver {
     public static final String ACTION_REPLY = "pl.piotr.wiadomosci.SZYBKA_ODPOWIEDZ";
     public static final String ACTION_MARK_READ = "pl.piotr.wiadomosci.OZNACZ_PRZECZYTANE";
+    /** Użytkownik przesunął powiadomienie (deleteIntent): sprzątanie grupy. */
+    public static final String ACTION_DISMISSED = "pl.piotr.wiadomosci.POWIADOMIENIE_ODRZUCONE";
     public static final String KEY_REPLY = "szybka_odpowiedz_tresc";
+    // Akcje porządkowe v0.22.0.
+    public static final String ACTION_ARCHIVE = "pl.piotr.wiadomosci.ARCHIWIZUJ";
+    public static final String ACTION_BLOCK = "pl.piotr.wiadomosci.BLOKUJ";
+    public static final String ACTION_SPAM = "pl.piotr.wiadomosci.SPAM";
+    public static final String ACTION_COPY_CODE = "pl.piotr.wiadomosci.KOPIUJ_KOD";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -35,10 +41,79 @@ public class NotificationActionReceiver extends BroadcastReceiver {
         int notifId = intent.getIntExtra("notif_id",
                 Util.notificationId(threadId, address));
 
-        if ((ACTION_MARK_READ.equals(action) || ACTION_REPLY.equals(action))
-                && AppLock.enabled(context)) {
+        if (ACTION_DISMISSED.equals(action)) {
+            // Powiadomienie właśnie znika z listy — po chwili sprawdź,
+            // czy podsumowanie grupy ma jeszcze co podsumowywać.
+            final PendingResult pending = goAsync();
+            new Thread(() -> {
+                try {
+                    Thread.sleep(400);
+                    Util.cleanupGroupSummary(context);
+                } catch (InterruptedException ignored) {
+                } finally {
+                    pending.finish();
+                }
+            }).start();
+            return;
+        }
+
+        if (!ACTION_DISMISSED.equals(action) && AppLock.enabled(context)) {
             toast(context, "Aplikacja jest zablokowana — odblokuj ją, "
                     + "aby odpowiadać i oznaczać wiadomości.");
+            return;
+        }
+
+        if (ACTION_COPY_CODE.equals(action)) {
+            String code = intent.getStringExtra("kod");
+            if (code != null && !code.isEmpty()) {
+                try {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) context
+                                    .getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData
+                            .newPlainText("Kod", code));
+                    toast(context, "Skopiowano kod " + code + ".");
+                } catch (Exception e) {
+                    toast(context, "Nie udało się skopiować kodu — "
+                            + "otwórz rozmowę i użyj „Kopiuj kod”.");
+                }
+            }
+            cancel(context, notifId);
+            return;
+        }
+
+        if (ACTION_ARCHIVE.equals(action) || ACTION_BLOCK.equals(action)
+                || ACTION_SPAM.equals(action)) {
+            final String addr = address;
+            final int flag = ACTION_ARCHIVE.equals(action)
+                    ? ThreadStateLogic.ARCHIVED
+                    : ACTION_BLOCK.equals(action)
+                            ? ThreadStateLogic.BLOCKED | ThreadStateLogic.SPAM
+                            : ThreadStateLogic.SPAM;
+            final String done = ACTION_ARCHIVE.equals(action)
+                    ? "Zarchiwizowano rozmowę."
+                    : ACTION_BLOCK.equals(action)
+                            ? "Zablokowano numer i przeniesiono do Spam."
+                            : "Przeniesiono do Spam.";
+            final PendingResult pending = goAsync();
+            new Thread(() -> {
+                try {
+                    if ((flag & ThreadStateLogic.BLOCKED) != 0
+                            && (flag & ThreadStateLogic.SPAM) != 0) {
+                        ThreadStates.setFlag(context, addr,
+                                ThreadStateLogic.BLOCKED, true);
+                        ThreadStates.setFlag(context, addr,
+                                ThreadStateLogic.SPAM, true);
+                    } else {
+                        ThreadStates.setFlag(context, addr, flag, true);
+                    }
+                    Util.markThreadRead(context, threadId, addr);
+                    cancel(context, notifId);
+                    toast(context, done);
+                } finally {
+                    pending.finish();
+                }
+            }).start();
             return;
         }
 
@@ -88,11 +163,7 @@ public class NotificationActionReceiver extends BroadcastReceiver {
     }
 
     private static void cancel(Context ctx, int notifId) {
-        try {
-            NotificationManager nm = (NotificationManager)
-                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) nm.cancel(notifId);
-        } catch (Exception ignored) {}
+        Util.cancelNotificationById(ctx, notifId);
     }
 
     private static void toast(Context ctx, String text) {

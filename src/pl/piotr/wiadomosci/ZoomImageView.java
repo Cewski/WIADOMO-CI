@@ -70,6 +70,31 @@ public class ZoomImageView extends ImageView {
     }
 
     @Override
+    public void setImageDrawable(android.graphics.drawable.Drawable drawable) {
+        super.setImageDrawable(drawable);
+        if (drawable != null && drawable.getIntrinsicWidth() > 0
+                && drawable.getIntrinsicHeight() > 0) {
+            bitmapW = drawable.getIntrinsicWidth();
+            bitmapH = drawable.getIntrinsicHeight();
+            fitted = false;
+            if (getWidth() > 0 && getHeight() > 0) fitToScreen();
+        }
+        if (isAttachedToWindow()) AnimatedImages.startIfAnimated(drawable);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        AnimatedImages.startIfAnimated(getDrawable());
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        AnimatedImages.stopIfAnimated(getDrawable());
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     public void setImageBitmap(Bitmap bmp) {
         super.setImageBitmap(bmp);
         if (bmp != null) {

@@ -50,7 +50,7 @@ public final class LinkPreview {
     private static final int MAX_HTML_BYTES = 512 * 1024;
     private static final int MAX_IMAGE_BYTES = 1024 * 1024;
     private static final long CACHE_TTL_MS = 7L * 24 * 3600 * 1000;
-    private static final String USER_AGENT = "Wiadomosci/0.15 (Android; podglad linku)";
+    private static final String USER_AGENT = "Wiadomosci/0.30 (Android; podglad linku)";
 
     private static final ExecutorService EXEC = Executors.newFixedThreadPool(3);
     private static final Map<String, Object[]> MEMORY = new ConcurrentHashMap<>();
@@ -193,14 +193,18 @@ public final class LinkPreview {
         return conn;
     }
 
-    /** Tylko http/https i tylko publiczne hosty (ochrona przed SSRF). */
+    /**
+     * Tylko HTTPS (zgodnie z network_security_config: cleartext
+     * zabroniony) i tylko publiczne hosty (ochrona przed SSRF).
+     * Link http:// z wiadomości nie jest pobierany — zostaje klikalny
+     * i otwiera się w przeglądarce na życzenie użytkownika.
+     */
     private static boolean isFetchable(String url) {
         try {
             URL u = new URL(url);
-            String scheme = u.getProtocol();
-            if (!"http".equals(scheme) && !"https".equals(scheme)) return false;
+            if (!"https".equals(u.getProtocol())) return false;
             int port = u.getPort();
-            if (port != -1 && port != 80 && port != 443) return false;
+            if (port != -1 && port != 443) return false;
             return !LinkMeta.isBlockedHost(u.getHost());
         } catch (Exception e) {
             return false;
@@ -329,21 +333,13 @@ public final class LinkPreview {
             }
             consentDialogShowing = true;
             Ui.dialog(activity)
-                    .setTitle("Podgląd linków")
-                    .setMessage("W rozmowie jest link. Aplikacja może"
-                            + " pobrać podgląd strony (tytuł, opis, obraz),"
-                            + " łącząc się bezpośrednio ze stroną z linku."
-                            + " Ujawnia to tej stronie Twój adres IP i fakt"
-                            + " otwarcia rozmowy — przy linkach od"
-                            + " nieznanych nadawców może to potwierdzić,"
-                            + " że numer jest aktywny.\n\n"
-                            + "Włączyć automatyczny podgląd linków?"
-                            + " Zmienisz to w Ustawieniach → Wiadomości.")
-                    .setPositiveButton("Włącz podgląd", (d, w) -> {
+                    .setTitle(R.string.dialog_link_preview_title)
+                    .setMessage(R.string.dialog_link_preview_message)
+                    .setPositiveButton(R.string.dialog_link_preview_enable, (d, w) -> {
                         Prefs.putBool(activity, Prefs.LINK_PREVIEW, true);
                         load(activity, url, cb);
                     })
-                    .setNegativeButton("Nie włączaj", (d, w) -> {
+                    .setNegativeButton(R.string.dialog_link_preview_disable, (d, w) -> {
                         Prefs.putBool(activity, Prefs.LINK_PREVIEW, false);
                         cb.onResult(null, null);
                     })

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Warstwa monochromatyczna ikony adaptacyjnej (Android 13+,
-     ikony tematyczne): sylwetka dymka z wyciętymi kropkami
-     (fillType evenOdd), kolor nada system. -->
+     ikony tematyczne, v0.31.0): sylwetka zaokrąglonego dymka
+     z wyciętymi okrągłymi kropkami (fillType evenOdd),
+     kolor nada system. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -10,8 +11,8 @@
     <path
         android:fillColor="#000000"
         android:fillType="evenOdd"
-        android:pathData="M29,31h50v34H54L35,81l6,-16H29z
-            M38.8,43.8h8.4v8.4h-8.4z
-            M49.8,43.8h8.4v8.4h-8.4z
-            M60.8,43.8h8.4v8.4h-8.4z" />
+        android:pathData="M36,29h32a10,10 0,0 1,10 10v14a10,10 0,0 1,-10 10H54l-14,12v-12h-4a10,10 0,0 1,-10 -10V39a10,10 0,0 1,10 -10z
+            M40,41a5,5 0,1 0,0.01 0z
+            M52,41a5,5 0,1 0,0.01 0z
+            M64,41a5,5 0,1 0,0.01 0z" />
 </vector>

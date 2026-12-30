@@ -120,7 +120,8 @@ public class ThreadStateLogicTest {
         check("decode maskuje nieznane bity",
                 ThreadStateLogic.decode("k\t255").get("k")
                         == (ThreadStateLogic.PINNED | ThreadStateLogic.ARCHIVED
-                                | ThreadStateLogic.MUTED | ThreadStateLogic.BLOCKED));
+                                | ThreadStateLogic.MUTED | ThreadStateLogic.BLOCKED
+                                | ThreadStateLogic.SPAM));
 
         System.out.println("ThreadStateLogicTest: " + passed + " OK, " + failed + " FAIL");
         if (failed > 0) System.exit(1);

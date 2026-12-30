@@ -1,70 +1,72 @@
-# Wiadomości (Messages)
+# Messages (Wiadomości)
 
 **[Wersja polska](README.md)**
 
-A free SMS/MMS app for Android — a full replacement for the system
-Messages app. Pure Java and the Android framework, no external
-libraries and no Gradle. User interface in Polish.
+A free SMS and MMS app for Android — a full replacement for the system
+Messages app. No ads, no in-app purchases, free forever.
 
-- Package: `pl.piotr.wiadomosci`
-- Version: 0.15.2
-- Android 8.0+ (API 26), target API 36 (Android 16)
+- Version: **0.32.0**
+- Android 8.0+ (API 26), target API 36 (Android 16), optimized for
+  mid-range and high-end phones running Android 15+
+- Build: Gradle + AndroidX, RecyclerView, Jetpack Compose (selected
+  screens), Java and Kotlin
 
 ## Features
 
-- Send and receive SMS and MMS (photos, video, voice messages,
-  PDF/vCard/TXT/CSV/ZIP attachments), group MMS, dual SIM, carrier
-  limits (CarrierConfig), selectable MMS quality.
-- Browser-style conversation tabs, recipient suggestions from contacts
-  and recent conversations, global and in-conversation search,
-  new-message separator.
-- Quick reply from notifications, delayed and scheduled sending,
-  unanswered-conversation reminders, quick templates, swipe gestures,
-  archive, blocking, trash with undo.
-- Automatic SMS+MMS backup, optionally password-encrypted
-  (AES-256-GCM), conversation export to TXT/PDF with photos.
-- Clickable links with automatic previews (can be disabled),
-  full-screen MMS photos.
-- 7 colour themes plus a custom colour, per-conversation colour and
-  background, system light/dark mode, system font, system scaling,
-  two-column layout on wide screens, sharp corners.
-- Unread badge, long-press app shortcuts, in-app night do-not-disturb,
-  app lock.
+- Send and receive SMS and MMS (photos, animated GIF/WebP, video, voice
+  messages, PDF/vCard/TXT/CSV/ZIP files), group MMS, dual SIM with card
+  selection, carrier limits, MMS quality choice.
+- Browser-style conversation tabs, recipient suggestions, global and
+  in-conversation search, new-messages separator, contact avatars.
+- Notifications with quick reply and actions, per-conversation settings,
+  optional heads-up banner, unread badge.
+- Delayed sending (up to 30 s) and scheduled messages, unanswered
+  reminders, quick templates, swipe gestures, archive, blocking, trash
+  with undo.
+- Spam filter (keywords, unknown numbers) with a Spam view, OTP code
+  card with copy button, warnings about links from unknown senders,
+  clickable links with a small preview (HTTPS only, optional).
+- Automatic SMS+MMS backup, optionally password-encrypted (AES-256-GCM),
+  conversation export to TXT/PDF with photos.
+- Quoted replies, partial text copy, iOS reactions on bubbles,
+  auto-reply, text-to-speech and dictation, note to self, incognito
+  keyboard.
+
+## Appearance
+
+- Two styles: **Classic** and **Soft UI**, live style preview, Compact /
+  Comfortable density, AMOLED mode.
+- 12 color themes plus a custom color — **no pink and no purple**;
+  per-conversation color and background (patterns, gradients, photo).
+- Selectable app icon: blue or amber.
+- System light/dark theme, system font only, scaling with system
+  settings, two-column layout on wide screens.
 
 ## Privacy
 
-Messages stay on the phone. The app has no server of its own, no
-analytics and no ads. Internet access is used only to send and receive
-MMS through the carrier's server (MMSC) and, optionally, to fetch link
-previews from pages linked in messages. Details:
+Messages stay on the phone. The app has no server, analytics or ads.
+Internet access is used only for MMS via the carrier's MMSC and,
+optionally, for link previews. Details:
 [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
 
 ## Building
 
-Requirements: JDK 17 and the Android SDK with build-tools 36.0.0 and
-the android-36 platform.
+Requirements: JDK 17 and the Android SDK.
 
 ```bash
-export JAVA_HOME=/path/to/jdk-17
-export ANDROID_HOME=/path/to/android-sdk
-./build.sh           # debug APK in build/
-./build-release.sh   # release APK with R8 minification
+./gradlew assembleDebug
+./gradlew jvmTests
 ```
 
-Release signing requires your own key provided via the
-`RELEASE_KEYSTORE`, `RELEASE_KS_PASS`, `RELEASE_KEY_ALIAS` and
-`RELEASE_KEY_PASS` environment variables. Never commit keys to the
-repository.
+Release signing: your own keystore outside the repository, configured
+per `release.properties.example`; passwords only from environment
+variables.
 
-Logic tests (JVM, no emulator) live in `tests/`.
+## Authors
 
-## Author
-
-Created by **Cewski** (idea and product decisions), built with the help
-of **Muse by Meta** and **ChatGPT**.
-
-Instagram: [@cewski_](https://www.instagram.com/cewski_/)
+Originator: **Cewski**. Created with the help of Muse by Meta and
+ChatGPT. Instagram: [@cewski_](https://www.instagram.com/cewski_/)
 
 ## License
 
-[MIT](LICENSE) — the author may change the license before publishing.
+MIT — see [LICENSE](LICENSE).

@@ -26,9 +26,10 @@ public final class ScheduledLogic {
     private ScheduledLogic() {}
 
     /** Opcje opóźnienia wysyłki w sekundach (indeks = ustawienie). */
-    public static final int[] DELAY_SECONDS = {0, 3, 5, 10};
+    public static final int[] DELAY_SECONDS = {0, 3, 5, 10, 15, 20, 25, 30};
     public static final String[] DELAY_NAMES = {
             "Bez opóźnienia", "3 sekundy", "5 sekund", "10 sekund",
+            "15 sekund", "20 sekund", "25 sekund", "30 sekund",
     };
 
     /** Maks. wyprzedzenie zaplanowanej wiadomości: rok. */

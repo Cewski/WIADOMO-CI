@@ -38,6 +38,14 @@ public final class LinkMeta {
     // http(s)://... albo www.... ; znaki końcowe interpunkcji odcinamy osobno.
     private static final Pattern URL_PATTERN = Pattern.compile(
             "(?i)\\b(?:https?://|www\\.)[^\\s<>\"'\\[\\]{}|\\\\^`]+");
+    // Goła domena bez schematu i bez www, np. allegro.pl/oferta/123
+    // albo m.bank.pl — częsta forma linku wklejonego w treść SMS-a.
+    // Wymagamy znanego TLD, żeby nie łapać zwykłych zdań z kropką.
+    private static final Pattern DOMAIN_PATTERN = Pattern.compile(
+            "(?i)(?<![\\w@.\\-/])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+"
+            + "(?:pl|com|net|org|eu|io|co|me|tv|info|biz|gov|edu|dev|app|"
+            + "online|shop|store|site|xyz|de|uk|cz|sk|ua|lt|lv|ee|fr|it|es|nl)"
+            + "(?![\\w-])(?:/[^\\s<>\"'\\[\\]{}|\\\\^`]*)?");
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
             "(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b");
     // Numer telefonu: opcjonalny + i kierunkowy, co najmniej 9 cyfr łącznie.
@@ -58,6 +66,14 @@ public final class LinkMeta {
                     ? "https://" + shown : shown;
             out.add(new Found(start, end, shown, href));
         }
+        Matcher d = DOMAIN_PATTERN.matcher(text);
+        while (d.find()) {
+            if (overlaps(out, d.start(), d.end())) continue;
+            int end = trimUrlEnd(text, d.start(), d.end());
+            if (end <= d.start()) continue;
+            String shown = text.substring(d.start(), end);
+            out.add(new Found(d.start(), end, shown, "https://" + shown));
+        }
         Matcher e = EMAIL_PATTERN.matcher(text);
         while (e.find()) {
             if (overlaps(out, e.start(), e.end())) continue;
@@ -75,10 +91,15 @@ public final class LinkMeta {
         return out;
     }
 
-    /** Pierwszy adres WWW w tekście (do karty podglądu) albo null. */
+    /**
+     * Pierwszy adres HTTPS w tekście (do karty podglądu) albo null.
+     * Podgląd pobieramy wyłącznie po HTTPS (network_security_config:
+     * cleartext zabroniony); link http:// nadal jest wykrywany przez
+     * findLinks i klikalny, ale nie dostaje karty podglądu.
+     */
     public static String firstWebUrl(String text) {
         for (Found f : findLinks(text)) {
-            if (f.href.startsWith("http://") || f.href.startsWith("https://")) return f.href;
+            if (f.href.startsWith("https://")) return f.href;
         }
         return null;
     }
@@ -282,13 +303,17 @@ public final class LinkMeta {
         return meta;
     }
 
+    /**
+     * Rozwiązuje adres względny (przekierowanie, og:image) względem bazy.
+     * Wynik tylko HTTPS: przekierowanie albo obraz po http:// odrzucamy
+     * (pusty wynik), zgodnie z zakazem cleartext.
+     */
     static String resolveUrl(String base, String ref) {
         if (ref == null || ref.trim().isEmpty()) return "";
         String r = ref.trim();
         try {
             URI resolved = new URI(base).resolve(r);
-            String scheme = resolved.getScheme();
-            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            if (!"https".equalsIgnoreCase(resolved.getScheme())) {
                 return "";
             }
             return resolved.toString();

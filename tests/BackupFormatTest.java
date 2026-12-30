@@ -80,8 +80,8 @@ public class BackupFormatTest {
         check("roundtrip: MMS audio base64",
                 Arrays.equals(rm.parts.get(2).data, audio.data));
 
-        // --- Stary format 1 (same SMS-y, jak przywrocenie-rozmowy-ANNA.json) ---
-        String old = "{\"aplikacja\":\"Wiadomości\",\"wersja_formatu\":1,"
+        // --- Stary format 1 (same SMS-y, jak przywrocenie-rozmowy-KOCHANIE.json) ---
+        String old = "{\"aplikacja\":\"Wiadomości Piotra\",\"wersja_formatu\":1,"
                 + "\"wyeksportowano\":1767000000000,\"sms\":["
                 + "{\"address\":\"+48600100200\",\"body\":\"Hej \\u017c\\u00f3\\u0142\\u0107\","
                 + "\"date\":1766990000000,\"type\":1,\"read\":1},"
@@ -100,7 +100,7 @@ public class BackupFormatTest {
         e.id = "1767000000000-abc";
         e.deletedAt = 1767000100000L;
         e.kind = "rozmowa";
-        e.title = "ANNA";
+        e.title = "KOCHANIE";
         e.address = "+48600100200";
         e.sms.addAll(b.sms);
         e.mms.addAll(b.mms);
@@ -108,7 +108,7 @@ public class BackupFormatTest {
                 BackupFormat.readTrashEntry(BackupFormat.writeTrashEntry(e));
         check("kosz: roundtrip metadanych", re.id.equals(e.id)
                 && re.deletedAt == e.deletedAt && re.kind.equals("rozmowa")
-                && re.title.equals("ANNA") && re.total() == 3);
+                && re.title.equals("KOCHANIE") && re.total() == 3);
         check("kosz: podgląd pierwszej wiadomości z tekstem",
                 re.preview().contains("Cześć!"));
         BackupFormat.TrashEntry single = new BackupFormat.TrashEntry();

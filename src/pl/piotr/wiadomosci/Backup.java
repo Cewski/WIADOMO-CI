@@ -58,7 +58,18 @@ public final class Backup {
 
     /** Ile kopii zachowywać (indeks zapisywany w Prefs.BACKUP_KEEP). */
     public static final int[] KEEP_OPTIONS = {3, 7, 14, 30};
-    public static final String FILE_PREFIX = "wiadomosci-piotra-kopia-";
+    /** Prefiks nowych kopii (v0.30.0: Cewski zamiast Cewskiego). */
+    public static final String FILE_PREFIX = "wiadomosci-cewskiego-kopia-";
+    /** Prefiks kopii sprzed v0.30.0 — nadal rozpoznawany przy liście,
+     * rotacji i usuwaniu, żeby stare kopie nie zostały osierocone. */
+    static final String LEGACY_FILE_PREFIX = "wiadomosci-piotra-kopia-";
+
+    /** Czy nazwa pliku jest kopią tej aplikacji (nowy albo dawny prefiks). */
+    static boolean isBackupFileName(String name) {
+        return name != null && name.endsWith(".json")
+                && (name.startsWith(FILE_PREFIX)
+                        || name.startsWith(LEGACY_FILE_PREFIX));
+    }
     private static final int JOB_ID = 1101;
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
     private static final String KEYSTORE_ALIAS = "wiadomosci-kopia-haslo";
@@ -422,15 +433,14 @@ public final class Backup {
                     while (c.moveToNext()) {
                         String id = c.getString(0);
                         String name = c.getString(1);
-                        if (name != null && name.startsWith(FILE_PREFIX)
-                                && name.endsWith(".json")) {
+                        if (isBackupFileName(name)) {
                             out.add(new String[]{name, id});
                         }
                     }
                 } finally { c.close(); }
             }
         } catch (Exception ignored) {}
-        Collections.sort(out, (a, b) -> a[0].compareTo(b[0]));
+        Collections.sort(out, (a, b) -> BackupFormat.compareBackupNames(a[0], b[0]));
         return out;
     }
 
@@ -482,7 +492,7 @@ public final class Backup {
     public static List<BackupFile> listBackups(Context ctx) {
         List<BackupFile> out = new ArrayList<>();
         File[] files = localDir(ctx).listFiles((d, name) ->
-                name.startsWith(FILE_PREFIX) && name.endsWith(".json"));
+                isBackupFileName(name));
         if (files != null) {
             for (File f : files) {
                 BackupFile b = new BackupFile();
@@ -511,8 +521,7 @@ public final class Backup {
                     try {
                         while (c.moveToNext()) {
                             String name = c.getString(1);
-                            if (name == null || !name.startsWith(FILE_PREFIX)
-                                    || !name.endsWith(".json")) continue;
+                            if (!isBackupFileName(name)) continue;
                             BackupFile b = new BackupFile();
                             b.name = name;
                             b.documentId = c.getString(0) == null ? "" : c.getString(0);
@@ -525,7 +534,7 @@ public final class Backup {
                 }
             } catch (Exception ignored) {}
         }
-        Collections.sort(out, (a, b) -> b.name.compareTo(a.name));
+        Collections.sort(out, (a, b) -> BackupFormat.compareBackupNames(b.name, a.name));
         return out;
     }
 
@@ -582,11 +591,11 @@ public final class Backup {
 
     private static void rotateLocal(Context ctx, File dir) {
         File[] files = dir.listFiles((d, name) ->
-                name.startsWith(FILE_PREFIX) && name.endsWith(".json"));
+                isBackupFileName(name));
         if (files == null) return;
         List<String> names = new ArrayList<>();
         for (File f : files) names.add(f.getName());
-        Collections.sort(names);
+        Collections.sort(names, BackupFormat::compareBackupNames);
         for (String name : BackupFormat.filesToRotate(names, keepCount(ctx))) {
             try { new File(dir, name).delete(); } catch (Exception ignored) {}
         }

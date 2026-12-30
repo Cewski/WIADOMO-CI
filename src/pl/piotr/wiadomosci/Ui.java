@@ -28,7 +28,7 @@ public final class Ui {
     static final int L_BG = Color.rgb(244, 247, 242);
     static final int L_SEARCH = Color.rgb(230, 237, 228);
     static final int L_TEXT = Color.rgb(27, 42, 36);
-    static final int L_MUTED = Color.rgb(84, 104, 93);
+    static final int L_MUTED = Color.rgb(71, 99, 85);
     static final int L_DIVIDER = Color.rgb(222, 231, 220);
     static final int L_CHAT_BG = Color.rgb(233, 239, 230);  // kremowo-zielonkawy
     static final int L_BUBBLE_IN = Color.WHITE;
@@ -60,6 +60,119 @@ public final class Ui {
     private static final int[] ACCENT_TEXT_DARK = Palette.ACCENT_TEXT_DARK;
 
     private static int shade(Context c) { return Prefs.colorIndex(c); }
+
+    // ---- Style wyglądu ----
+    // 0 klasyczny (dopracowany v0.31.0: hierarchia typografii,
+    // separatory, delikatne zaokrąglenia tylko dymków),
+    // 2 Soft UI / neumorfizm (beżowo-szara powierzchnia, miękkie
+    // wypukłe elementy; ciemny wariant grafitowy),
+    // Dawne style 1 i 3 usunięte; zapisane wartości migrują
+    // odpowiednio do Klasycznego i Soft UI. Czcionka systemowa.
+
+    public static int style(Context c) {
+        return Prefs.uiStyle(c);
+    }
+
+    public static boolean soft(Context c) {
+        return style(c) == Prefs.STYLE_SOFT;
+    }
+
+
+    /** Miękki styl Soft UI: okrągłe kształty. */
+    public static boolean softShapes(Context c) {
+        return soft(c);
+    }
+
+    /** Tryb AMOLED: czysta czerń (v0.31.0). */
+    public static boolean amoled(Context c) {
+        return Prefs.amoled(c);
+    }
+
+    /** Rozmiar nagłówka ekranu wg stylu (miękkie = nieco większy). */
+    public static float titleSize(Context c, float base) {
+        return softShapes(c) ? base + 3f : base;
+    }
+
+    // ---- Gęstość interfejsu (v0.31.0) ----
+
+    /** Odstęp w px wg gęstości (zwarty/wygodny); cele dotykowe bez zmian. */
+    public static int pad(Context c, int dp) {
+        return Util.dp(c, AppearanceLogic.scaledDp(dp, Prefs.density(c)));
+    }
+
+    // ---- Animacje (v0.31.0) ----
+
+    /**
+     * Delikatne pojawienie się widoku (fade + lekki ruch w górę).
+     * Szanuje systemowe wyłączenie animacji (skala animacji 0).
+     */
+    public static void animateIn(View v) {
+        if (v == null || !animationsEnabled(v.getContext())) return;
+        v.setAlpha(0f);
+        v.setTranslationY(Util.dp(v.getContext(), 10));
+        v.animate().alpha(1f).translationY(0f).setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
+    }
+
+    /** Animacja nowego dymka: fade + wzrost z dołu (krótka). */
+    public static void animateBubble(View v) {
+        if (v == null || !animationsEnabled(v.getContext())) return;
+        v.setAlpha(0f);
+        v.setScaleX(0.96f);
+        v.setScaleY(0.96f);
+        v.setTranslationY(Util.dp(v.getContext(), 8));
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                .setDuration(200)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
+    }
+
+    /** Czy system nie wyłączył animacji (dostępność / oszczędzanie). */
+    public static boolean animationsEnabled(Context c) {
+        try {
+            android.content.ContentResolver resolver = c.getContentResolver();
+            float animator = android.provider.Settings.Global.getFloat(
+                    resolver,
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            float transition = android.provider.Settings.Global.getFloat(
+                    resolver,
+                    android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f);
+            float window = android.provider.Settings.Global.getFloat(
+                    resolver,
+                    android.provider.Settings.Global.WINDOW_ANIMATION_SCALE, 1f);
+            return animator > 0f && transition > 0f && window > 0f;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** Przejście między ekranami: przesunięcie + fade (v0.31.0). */
+    public static void transition(Activity activity) {
+        if (activity == null || !animationsEnabled(activity)) return;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                activity.overrideActivityTransition(
+                        Activity.OVERRIDE_TRANSITION_OPEN,
+                        android.R.anim.fade_in, android.R.anim.fade_out);
+            } else {
+                activity.overridePendingTransition(
+                        android.R.anim.fade_in, android.R.anim.fade_out);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** Subtelny błękitny akcent Soft UI (v0.18.0, bez fioletu/różu). */
+    static final int SOFT_BLUE = Color.rgb(70, 120, 180);
+
+    /** Mieszanie kolorów: ratio 0 = a, 1 = b. */
+    static int blend(int a, int b, float ratio) {
+        float r = Math.max(0f, Math.min(1f, ratio));
+        return Color.rgb(
+                Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * r),
+                Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * r),
+                Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * r));
+    }
 
     // ---- Gotowe motywy (v0.13.0) ----
     // Gdy wybrany jest gotowy motyw (Palette.THEME_NAMES), wszystkie
@@ -98,10 +211,13 @@ public final class Ui {
 
     /** Tonalny pasek górny (Material 3 top app bar). */
     public static int topBar(Context c) {
+        if (amoled(c)) return Color.BLACK;
+        if (softShapes(c)) return bg(c);
         int t = themePreset(c);
-        return Palette.isTheme(t)
+        int base = Palette.isTheme(t)
                 ? Palette.themePrimaryContainer(t, Util.isDark(c))
                 : Palette.primaryContainer(shade(c), Util.isDark(c));
+        return base;
     }
 
     /** Tekst i ikony na tonalnym pasku górnym. */
@@ -109,8 +225,11 @@ public final class Ui {
         return accentText(c);
     }
 
-    /** Kontener tonalny: chipy aktywne, FAB, karty kategorii. */
+    /** Kontener tonalny: chipy widoków, FAB. */
     public static int primaryContainer(Context c) {
+        if (amoled(c)) return Color.rgb(18, 18, 18);
+        // Soft UI: delikatny błękitny akcent.
+        if (soft(c)) return blend(bg(c), SOFT_BLUE, Util.isDark(c) ? 0.28f : 0.20f);
         return topBar(c);
     }
 
@@ -120,6 +239,13 @@ public final class Ui {
 
     /** Powierzchnia karty (surface). */
     public static int surface(Context c) {
+        if (amoled(c)) return Color.rgb(10, 10, 10);
+        if (soft(c)) {
+            // v0.18.0: karta wyraźnie jaśniejsza od tła + cień —
+            // elementy Soft UI nie zlewają się już z powierzchnią.
+            return Util.isDark(c) ? Color.rgb(45, 48, 47)
+                    : Color.rgb(242, 239, 232);
+        }
         int t = themePreset(c);
         return Palette.isTheme(t)
                 ? Palette.themeSurface(t, Util.isDark(c))
@@ -128,6 +254,12 @@ public final class Ui {
 
     /** Powierzchnia wariantowa (surfaceVariant): pola i chipy. */
     public static int surfaceVariant(Context c) {
+        if (amoled(c)) return Color.rgb(22, 22, 22);
+        if (soft(c)) {
+            int base = Util.isDark(c) ? Color.rgb(39, 42, 41)
+                    : Color.rgb(224, 221, 213);
+            return blend(base, SOFT_BLUE, 0.10f);
+        }
         int t = themePreset(c);
         return Palette.isTheme(t)
                 ? Palette.themeSurfaceVariant(t, Util.isDark(c))
@@ -136,6 +268,11 @@ public final class Ui {
 
     /** Delikatny obrys (outline) kart i pól. */
     public static int outline(Context c) {
+        if (amoled(c)) return Color.rgb(42, 42, 42);
+        if (soft(c)) {
+            return Util.isDark(c) ? Color.rgb(70, 76, 74)
+                    : Color.rgb(203, 199, 189);
+        }
         int t = themePreset(c);
         if (Palette.isTheme(t)) return Palette.themeOutline(t, Util.isDark(c));
         return Util.isDark(c) ? Color.rgb(62, 80, 71) : Color.rgb(196, 212, 201);
@@ -151,39 +288,58 @@ public final class Ui {
     public static int onAccent(Context c) { return Palette.onAccent(accent(c)); }
 
     public static int bg(Context c) {
+        if (amoled(c)) return Color.BLACK;
+        if (soft(c)) {
+            return Util.isDark(c) ? Color.rgb(34, 37, 36)
+                    : Color.rgb(233, 230, 223);
+        }
         int t = themePreset(c);
-        if (Palette.isTheme(t)) return Palette.themeBg(t, Util.isDark(c));
-        return Util.isDark(c) ? D_BG : L_BG;
+        return Palette.isTheme(t) ? Palette.themeBg(t, Util.isDark(c))
+                : (Util.isDark(c) ? D_BG : L_BG);
     }
 
     /** Pole wyszukiwania / powierzchnia wariantowa Material. */
     public static int searchBg(Context c) { return surfaceVariant(c); }
 
     public static int text(Context c) {
+        if (soft(c)) {
+            return Util.isDark(c) ? Color.rgb(235, 238, 236)
+                    : Color.rgb(45, 43, 38);
+        }
         int t = themePreset(c);
         if (Palette.isTheme(t)) return Palette.themeText(t, Util.isDark(c));
         return Util.isDark(c) ? D_TEXT : L_TEXT;
     }
 
     public static int muted(Context c) {
+        if (soft(c)) {
+            // Neutralna szarość Soft UI (kontrast AA na beżowym tle
+            // i grafitowej powierzchni ciemnego wariantu).
+            return Util.isDark(c) ? Color.rgb(188, 194, 190)
+                    : Color.rgb(92, 88, 78);
+        }
         int t = themePreset(c);
         if (Palette.isTheme(t)) return Palette.themeMuted(t, Util.isDark(c));
         return Util.isDark(c) ? D_MUTED : L_MUTED;
     }
 
     public static int divider(Context c) {
+        if (amoled(c)) return Color.rgb(34, 34, 34);
         int t = themePreset(c);
         if (Palette.isTheme(t)) return Palette.themeDivider(t, Util.isDark(c));
         return Util.isDark(c) ? D_DIVIDER : L_DIVIDER;
     }
 
     public static int chatBg(Context c) {
+        if (amoled(c)) return Color.BLACK;
+        if (softShapes(c)) return bg(c);
         int t = themePreset(c);
-        if (Palette.isTheme(t)) return Palette.themeChatBg(t, Util.isDark(c));
-        return Util.isDark(c) ? D_CHAT_BG : L_CHAT_BG;
+        return Palette.isTheme(t) ? Palette.themeChatBg(t, Util.isDark(c))
+                : (Util.isDark(c) ? D_CHAT_BG : L_CHAT_BG);
     }
 
     public static int bubbleIn(Context c) {
+        if (amoled(c)) return Color.rgb(26, 26, 26);
         int t = themePreset(c);
         if (Palette.isTheme(t)) return Palette.themeBubbleIn(t, Util.isDark(c));
         return surface(c);
@@ -191,8 +347,11 @@ public final class Ui {
 
     public static int bubbleOut(Context c) {
         int t = themePreset(c);
-        if (Palette.isTheme(t)) return Palette.themeBubbleOut(t, Util.isDark(c));
-        return Util.isDark(c) ? BUBBLE_OUT_DARK[shade(c)] : BUBBLE_OUT_LIGHT[shade(c)];
+        int base = Palette.isTheme(t) ? Palette.themeBubbleOut(t, Util.isDark(c))
+                : (Util.isDark(c) ? BUBBLE_OUT_DARK[shade(c)]
+                        : BUBBLE_OUT_LIGHT[shade(c)]);
+        if (soft(c)) return blend(base, SOFT_BLUE, Util.isDark(c) ? 0.30f : 0.22f);
+        return base;
     }
 
     /** Karty i paski: powierzchnia aplikacji. */
@@ -200,6 +359,12 @@ public final class Ui {
 
     /** Akcent jako kolor tekstu — ciemniejszy w jasnym, jaśniejszy w ciemnym (kontrast AA). */
     public static int accentText(Context c) {
+        if (soft(c)) {
+            // Błękit Soft UI przyciemniony/rozjaśniony do kontrastu AA
+            // na beżowej/grafitowej powierzchni.
+            return Util.isDark(c) ? Color.rgb(150, 190, 235)
+                    : Color.rgb(43, 90, 145);
+        }
         int t = themePreset(c);
         if (Palette.isTheme(t)) return Palette.themeAccentText(t, Util.isDark(c));
         return Util.isDark(c) ? ACCENT_TEXT_DARK[shade(c)] : ACCENT_TEXT_LIGHT[shade(c)];
@@ -226,11 +391,15 @@ public final class Ui {
         int code = ThreadAppearanceLogic.safeColor(colorCode);
         boolean dark = Util.isDark(c);
         if (code == ThreadAppearanceLogic.COLOR_DEFAULT) return bubbleOut(c);
+        int base;
         if (ThreadAppearanceLogic.isThemeColor(code)) {
-            return Palette.themeBubbleOut(
+            base = Palette.themeBubbleOut(
                     code - ThreadAppearanceLogic.THEME_OFFSET, dark);
+        } else {
+            base = dark ? BUBBLE_OUT_DARK[code] : BUBBLE_OUT_LIGHT[code];
         }
-        return dark ? BUBBLE_OUT_DARK[code] : BUBBLE_OUT_LIGHT[code];
+        if (soft(c)) return blend(base, SOFT_BLUE, dark ? 0.30f : 0.22f);
+        return base;
     }
 
     /** Tonalny pasek górny rozmowy o podanym kodzie koloru. */
@@ -238,11 +407,16 @@ public final class Ui {
         int code = ThreadAppearanceLogic.safeColor(colorCode);
         boolean dark = Util.isDark(c);
         if (code == ThreadAppearanceLogic.COLOR_DEFAULT) return topBar(c);
+        if (amoled(c)) return Color.BLACK;
+        if (softShapes(c)) return bg(c);
+        int base;
         if (ThreadAppearanceLogic.isThemeColor(code)) {
-            return Palette.themePrimaryContainer(
+            base = Palette.themePrimaryContainer(
                     code - ThreadAppearanceLogic.THEME_OFFSET, dark);
+        } else {
+            base = Palette.primaryContainer(code, dark);
         }
-        return Palette.primaryContainer(code, dark);
+        return base;
     }
 
     /** Akcent jako tekst w rozmowie o podanym kodzie koloru (kontrast AA). */
@@ -342,18 +516,43 @@ public final class Ui {
     }
 
     /**
-     * Prostokątne tło z ostrymi rogami (v0.14.2: wygląd bez zaokrągleń).
-     * Parametr radiusDp zostaje dla zgodności wywołań i jest ignorowany.
+     * Tło elementu wg stylu: klasyczny = ostre rogi kart
+     * (dymki mają osobne, delikatne zaokrąglenie — bubbleBg),
+     * Soft UI = min. 14 dp.
      */
     public static GradientDrawable rounded(Context c, int color, int radiusDp) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.RECTANGLE);
         d.setColor(color);
+        int radius = soft(c) ? Math.max(14, radiusDp) : 0;
+        d.setCornerRadius(Util.dp(c, radius));
+        return d;
+    }
+
+    /**
+     * Tło dymka wiadomości wg stylu (v0.31.0): klasyczny delikatne
+     * zaokrąglenie 10 dp, Soft UI 18 dp.
+     */
+    public static GradientDrawable bubbleBg(Context c, int color) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(color);
+        d.setCornerRadius(Util.dp(c,
+                AppearanceLogic.bubbleRadiusDp(style(c))));
+        return d;
+    }
+
+    /** Tło awatara/FAB/badge: klasyczny kwadrat, Soft UI koło. */
+    public static GradientDrawable oval(Context c, int color) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(style(c) == Prefs.STYLE_CLASSIC
+                ? GradientDrawable.RECTANGLE : GradientDrawable.OVAL);
+        d.setColor(color);
         d.setCornerRadius(0);
         return d;
     }
 
-    /** Kwadratowe/prostokątne tło (dawniej owal: awatary, FAB, badge). */
+    /** Zgodność wywołań bez kontekstu: kształt klasyczny. */
     public static GradientDrawable oval(int color) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.RECTANGLE);
@@ -362,27 +561,24 @@ public final class Ui {
         return d;
     }
 
-    /** Odcienie zieleni dla awatarów — wybór stabilny na podstawie nazwy/numeru. */
+    /**
+     * Kolory awatarów z inicjałem (v0.31.0): błękity, zielenie
+     * i beże — bez fioletu i różu; wybór stabilny wg nazwy/numeru.
+     */
     private static final int[] AVATAR_COLORS = {
-            Color.rgb(62, 124, 96), Color.rgb(47, 93, 80), Color.rgb(84, 140, 108),
-            Color.rgb(38, 110, 96), Color.rgb(101, 151, 120), Color.rgb(54, 102, 82),
-            Color.rgb(74, 128, 116), Color.rgb(43, 120, 80)
+            Color.rgb(46, 125, 91), Color.rgb(36, 108, 178),
+            Color.rgb(38, 110, 96), Color.rgb(70, 120, 180),
+            Color.rgb(92, 138, 72), Color.rgb(28, 130, 140),
+            Color.rgb(150, 118, 72), Color.rgb(54, 102, 82),
+            Color.rgb(84, 140, 110), Color.rgb(52, 96, 150),
+            Color.rgb(120, 128, 64), Color.rgb(66, 122, 92)
     };
 
     public static TextView avatar(Context c, String title, int sizeDp) {
         TextView v = new TextView(c);
-        String initial = "?";
-        if (title != null) {
-            String t = title.trim();
-            if (!t.isEmpty()) {
-                // Dla numeru telefonu pokazujemy ostatnią cyfrę zamiast „+”.
-                char ch = t.charAt(0);
-                if (ch == '+' && t.length() > 1) ch = t.charAt(t.length() - 1);
-                initial = String.valueOf(Character.toUpperCase(ch));
-            }
-        }
-        int color = AVATAR_COLORS[Math.abs((title == null ? 0 : title.hashCode()))
-                % AVATAR_COLORS.length];
+        String initial = AppearanceLogic.avatarInitial(title);
+        int color = AVATAR_COLORS[AppearanceLogic.avatarColorIndex(
+                title, AVATAR_COLORS.length)];
         v.setText(initial);
         v.setTextColor(Color.WHITE);
         // Tekst w sp rośnie z systemowym fontScale, więc pudełko
@@ -392,7 +588,7 @@ public final class Ui {
         v.setTextSize(sizeDp * 0.42f);
         v.setTypeface(font(c, true));
         v.setGravity(Gravity.CENTER);
-        v.setBackground(oval(color));
+        v.setBackground(oval(c, color));
         int size = Util.dp(c, boxDp);
         v.setLayoutParams(new android.widget.LinearLayout.LayoutParams(size, size));
         return v;
@@ -522,13 +718,14 @@ public final class Ui {
         bar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackground(rounded(activity, header(activity), 18));
-        bar.setPadding(Util.dp(activity, 12), Util.dp(activity, 4),
-                Util.dp(activity, 6), Util.dp(activity, 4));
+        bar.setPadding(Util.dp(activity, 16), Util.dp(activity, 6),
+                Util.dp(activity, 8), Util.dp(activity, 6));
         bar.setElevation(Util.dp(activity, 8));
         TextView label = new TextView(activity);
         label.setText(text);
         label.setTextColor(Color.WHITE);
         label.setTextSize(14.5f);
+        label.setLineSpacing(0, 1.2f);
         bar.addView(label, new android.widget.LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView undo = new TextView(activity);
@@ -540,6 +737,8 @@ public final class Ui {
         undo.setMinWidth(Util.dp(activity, 72));
         undo.setMinHeight(Util.dp(activity, 48));
         undo.setContentDescription("Cofnij ostatnią akcję");
+        undo.setBackground(ripple(activity, header(activity), 14));
+        undo.setFocusable(true);
         undo.setOnClickListener(v -> {
             dismissUndoBar(parent);
             if (onUndo != null) onUndo.run();
@@ -550,8 +749,8 @@ public final class Ui {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM);
-        lp.setMargins(Util.dp(activity, 10), 0, Util.dp(activity, 10),
-                Util.dp(activity, 76));
+        lp.setMargins(Util.dp(activity, 16), 0, Util.dp(activity, 16),
+                Util.dp(activity, 88));
         parent.addView(bar, lp);
         applyFont(activity, bar);
         bar.postDelayed(() -> dismissUndoBar(parent), 10000);
@@ -571,17 +770,133 @@ public final class Ui {
             Context c, int color, int radiusDp) {
         GradientDrawable shape = rounded(c, color, radiusDp);
         int rippleColor = Util.isDark(c)
-                ? Color.argb(70, 255, 255, 255)
-                : Color.argb(55, 0, 0, 0);
+                ? Color.argb(84, 255, 255, 255)
+                : Color.argb(64, 0, 0, 0);
         return new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(rippleColor),
                 shape, rounded(c, Color.WHITE, radiusDp));
     }
 
-    /** Karta: powierzchnia tonalna z ostrymi rogami, cień. */
+    /** Ripple karty z delikatnym obrysem (wiersze list i ustawień). */
+    public static android.graphics.drawable.Drawable cardRipple(
+            Context c, int color, int radiusDp) {
+        GradientDrawable shape = rounded(c, color, radiusDp);
+        shape.setStroke(Math.max(1, Util.dp(c, 1)), outline(c));
+        int rippleColor = Util.isDark(c)
+                ? Color.argb(84, 255, 255, 255)
+                : Color.argb(64, 0, 0, 0);
+        GradientDrawable mask = rounded(c, Color.WHITE, radiusDp);
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(rippleColor),
+                shape, mask);
+    }
+
+    /** Tło karty bez ripple (kontenery, podglądy załączników). */
+    public static GradientDrawable cardBg(Context c, int color, int radiusDp) {
+        GradientDrawable d = rounded(c, color, radiusDp);
+        d.setStroke(Math.max(1, Util.dp(c, 1)), outline(c));
+        return d;
+    }
+
+    /** Pole wyszukiwania: powierzchnia wariantowa z obrysem. */
+    public static GradientDrawable fieldBg(Context c) {
+        return cardBg(c, surfaceVariant(c), 28);
+    }
+
+    /** Pole pisania: powierzchnia karty z obrysem. */
+    public static GradientDrawable inputBg(Context c) {
+        return cardBg(c, surface(c), 24);
+    }
+
+    /** Czerwień akcji niszczących — czytelna też w trybie ciemnym. */
+    public static int dangerText(Context c) {
+        return Util.isDark(c) ? Color.rgb(255, 180, 171)
+                : Color.rgb(186, 26, 26);
+    }
+
+    /**
+     * Pusty stan listy: wyśrodkowana karta z tekstem pomocniczym
+     * (ten sam wygląd na liście rozmów, w wyszukiwarce i ustawieniach).
+     */
+    public static void styleEmptyLabel(Context c, TextView label) {
+        label.setTextSize(15);
+        label.setTextColor(muted(c));
+        label.setGravity(Gravity.CENTER);
+        label.setLineSpacing(0, 1.3f);
+        label.setPadding(Util.dp(c, 24), Util.dp(c, 20),
+                Util.dp(c, 24), Util.dp(c, 20));
+        label.setBackground(cardBg(c, surface(c), 20));
+    }
+
+    /** Nagłówek sekcji listy: mały, pogrubiony, z odstępem liter. */
+    public static void styleSectionLabel(Context c, TextView label) {
+        label.setTextSize(12.5f);
+        label.setTypeface(font(c, true));
+        label.setTextColor(accentText(c));
+        label.setLetterSpacing(0.04f);
+        label.setPadding(Util.dp(c, 4), Util.dp(c, 14),
+                Util.dp(c, 4), Util.dp(c, 6));
+    }
+
+    /**
+     * Karta: powierzchnia tonalna i dopracowany cień wg stylu
+     * (v0.22.0): delikatny obrys we wszystkich stylach (cień sam
+     * w sobie ginął na jasnym tle, a w ciemnym był za ostry),
+     * miększa elewacja i przyciemniony kolor cienia ambient/spot
+     * zamiast czystej czerni.
+     */
     public static void styleCard(Context c, View card) {
-        card.setBackground(rounded(c, surface(c), 20));
-        card.setElevation(Util.dp(c, 1));
+        GradientDrawable bg = rounded(c, surface(c), 20);
+        bg.setStroke(Math.max(1, Util.dp(c, 1)), outline(c));
+        card.setBackground(bg);
+        applyShadow(c, card, elevationDp(c));
+    }
+
+    /** Cień elementu wg stylu: klasyczny 2, Soft UI 7 dp. */
+    public static int elevationDp(Context c) {
+        if (amoled(c)) return 0; // czysta czerń: cień nie ma sensu
+        return soft(c) ? 7 : 2;
+    }
+
+    /** Elewacja karty/wiersza wg stylu (klasyczny 1, Soft 4). */
+    public static int cardElevationDp(Context c) {
+        if (amoled(c)) return 0;
+        return soft(c) ? 4 : 1;
+    }
+
+    /** Elewacja + łagodny kolor cienia (API 28+), bez twardej czerni. */
+    public static void applyShadow(Context c, View view, int elevationDp) {
+        view.setElevation(Util.dp(c, elevationDp));
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            boolean dark = Util.isDark(c);
+            int ambient = dark ? Color.argb(90, 0, 0, 0)
+                    : Color.argb(38, 30, 50, 42);
+            int spot = dark ? Color.argb(120, 0, 0, 0)
+                    : Color.argb(56, 30, 50, 42);
+            view.setOutlineAmbientShadowColor(ambient);
+            view.setOutlineSpotShadowColor(spot);
+        }
+    }
+
+    /**
+     * Pole pisania wiadomości jak AOSP/Google (v0.22.0): wielka
+     * litera na początku zdania, autokorekta, brak trybu
+     * pełnoekranowego, opcjonalna klawiatura incognito.
+     */
+    public static void styleMessageInput(Context c,
+                                         android.widget.EditText input) {
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                | android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        int ime = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION;
+        if (Prefs.getBool(c, Prefs.INCOGNITO_KEYBOARD, false)) {
+            ime |= android.view.inputmethod.EditorInfo
+                    .IME_FLAG_NO_PERSONALIZED_LEARNING;
+        }
+        input.setImeOptions(ime);
     }
 
     /** Przełącznik prostokątny (ostre rogi) w kolorach aplikacji. */
@@ -623,7 +938,8 @@ public final class Ui {
             int strokeColor, int widthDp, int heightDp) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.RECTANGLE);
-        d.setCornerRadius(0);
+        d.setCornerRadius(style(c) == Prefs.STYLE_CLASSIC
+                ? 0 : Util.dp(c, heightDp / 2));
         d.setColor(color);
         d.setStroke(Math.max(1, Util.dp(c, 1)), strokeColor);
         d.setSize(Util.dp(c, widthDp), Util.dp(c, heightDp));
@@ -681,8 +997,18 @@ public final class Ui {
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.RECTANGLE);
             bg.setColor(surface(activity));
-            bg.setCornerRadius(0);
+            if (style(activity) == Prefs.STYLE_CLASSIC) {
+                bg.setCornerRadius(0);
+            } else {
+                float r = Util.dp(activity, 24);
+                bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+            }
+            bg.setStroke(Math.max(1, Util.dp(activity, 1)),
+                    outline(activity));
             w.setBackgroundDrawable(bg);
+            w.setDimAmount(0.45f);
+            w.addFlags(android.view.WindowManager.LayoutParams
+                    .FLAG_DIM_BEHIND);
             w.setGravity(Gravity.BOTTOM);
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -708,6 +1034,7 @@ public final class Ui {
     public static final int ICON_TRASH = 9;
     public static final int ICON_BELL = 10;
     public static final int ICON_UNARCHIVE = 11;
+    public static final int ICON_NOTE = 12;
 
     /** Ikona rysowana programowo (kontur 2dp, styl Material Symbols). */
     public static View icon(Context c, final int kind, final int color, int sizeDp) {
@@ -834,6 +1161,14 @@ public final class Ui {
                         canvas.drawLine(14 * u, 11 * u, 13.5f * u, 16.5f * u, p);
                         break;
                     }
+                    case ICON_NOTE: { // kartka z liniami tekstu
+                        canvas.drawRect(new android.graphics.RectF(
+                                5 * u, 3 * u, 19 * u, 21 * u), p);
+                        canvas.drawLine(8.5f * u, 8 * u, 15.5f * u, 8 * u, p);
+                        canvas.drawLine(8.5f * u, 12 * u, 15.5f * u, 12 * u, p);
+                        canvas.drawLine(8.5f * u, 16 * u, 13 * u, 16 * u, p);
+                        break;
+                    }
                     default:
                         canvas.drawRect(9 * u, 9 * u, 15 * u, 15 * u, fill);
                 }
@@ -852,7 +1187,7 @@ public final class Ui {
         v.setTextColor(fgColor);
         v.setTextSize(textSp);
         v.setGravity(Gravity.CENTER);
-        v.setBackground(oval(bgColor));
+        v.setBackground(ripple(c, bgColor, Math.max(14, sizeDp / 2)));
         v.setClickable(true);
         v.setFocusable(true);
         int size = Util.dp(c, ScalingLogic.textElementDp(sizeDp, fontScale(c)));

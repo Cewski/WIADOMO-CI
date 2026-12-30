@@ -131,6 +131,12 @@ public class MmsStatusReceiver extends BroadcastReceiver {
                         MmsManager.sendAcknowledge(context, location,
                                 transactionId);
                         String title = Util.contactName(context, from);
+                        // Jedno powiadomienie na rozmowę: wariant
+                        // adresowy „MMS do pobrania” znika, treść
+                        // pokazuje powiadomienie wątku (albo żadne,
+                        // gdy rozmowa jest otwarta na ekranie).
+                        Util.cancelNotification(context, -1,
+                                from == null ? "" : from);
                         int mask = ThreadStates.onIncoming(context, from);
                         if (ThreadStateLogic.shouldNotify(mask)) Util.notifyMessage(context, title,
                                 subject != null && !subject.isEmpty()

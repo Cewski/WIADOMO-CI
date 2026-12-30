@@ -29,6 +29,8 @@ public final class SmsReportLogic {
     public static final int SENT = 1;
     public static final int DELIVERED = 2;
     public static final int FAILED = 3;
+    public static final int UNDELIVERED = 4;
+    public static final int PARTIAL_FAILED = 5;
 
     /** Rodzaje raportów. */
     public static final int KIND_SENT = 0;
@@ -119,16 +121,32 @@ public final class SmsReportLogic {
         // DELIVERED i FAILED są terminalne: spóźniony, sprzeczny
         // raport nie cofa żadnego z nich (kolejność rozstrzyga,
         // który stan terminalny osiągnięto pierwszy).
-        if (r.state == DELIVERED || r.state == FAILED) return r.state;
+        if (r.state == DELIVERED || r.state == FAILED
+                || r.state == PARTIAL_FAILED || r.state == UNDELIVERED) {
+            return r.state;
+        }
         if (r.deliveredOk.size() >= r.parts) return DELIVERED;
-        if (!r.sentFail.isEmpty()) return FAILED;
-        if (r.sentOk.size() >= r.parts) return SENT;
+        // Błąd części nie kończy od razu długiego SMS-a: czekamy na
+        // raporty wszystkich części, inaczej ponowienie mogłoby
+        // zdublować części jeszcze wysyłane (v0.32.0).
+        if (!r.sentFail.isEmpty()
+                && r.sentOk.size() + r.sentFail.size() >= r.parts) {
+            return r.sentOk.isEmpty() ? FAILED : PARTIAL_FAILED;
+        }
+        if (r.sentOk.size() >= r.parts) {
+            if (!r.deliveredFail.isEmpty()
+                    && r.deliveredOk.size() + r.deliveredFail.size() >= r.parts) {
+                return UNDELIVERED;
+            }
+            return SENT;
+        }
         return SENDING;
     }
 
     /** Czy stan jest końcowy dla wysyłki (wysłano/doręczono/błąd). */
     public static boolean isTerminal(int state) {
-        return state == SENT || state == DELIVERED || state == FAILED;
+        return state == SENT || state == DELIVERED || state == FAILED
+                || state == UNDELIVERED || state == PARTIAL_FAILED;
     }
 
     /** Opis błędu wysyłki po polsku dla kodów SmsManager (RESULT_ERROR_*). */
@@ -174,7 +192,7 @@ public final class SmsReportLogic {
             Record r = new Record();
             r.parts = Math.max(1, Integer.parseInt(f[0].trim()));
             r.state = Integer.parseInt(f[1].trim());
-            if (r.state < SENDING || r.state > FAILED) r.state = SENDING;
+            if (r.state < SENDING || r.state > PARTIAL_FAILED) r.state = SENDING;
             r.scheduledId = Long.parseLong(f[2].trim());
             r.updatedAt = Long.parseLong(f[3].trim());
             r.lastErrorCode = Integer.parseInt(f[4].trim());

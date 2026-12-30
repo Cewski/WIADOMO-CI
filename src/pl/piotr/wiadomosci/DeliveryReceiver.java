@@ -47,6 +47,8 @@ public class DeliveryReceiver extends BroadcastReceiver {
     public static final String STATE_READ = "odczytano";
     public static final String STATE_FAILED = "blad";
     public static final String STATE_UNDELIVERED = "niedoreczono";
+    public static final String STATE_PARTIAL = "czesciowo";
+    public static final long SENDING_TIMEOUT_MS = 30L * 60L * 1000L;
 
     private static final String FILE = "raporty";
     private static final String AGG_PREFIX = "agg:";
@@ -71,8 +73,20 @@ public class DeliveryReceiver extends BroadcastReceiver {
                 ? SmsReportLogic.KIND_DELIVERED : SmsReportLogic.KIND_SENT;
         int result = getResultCode();
         boolean ok = result == Activity.RESULT_OK;
-        applyReport(context, msgId, kind, part, parts, ok,
-                ok ? 0 : result, scheduledId);
+        final long fMsgId = msgId;
+        final int fPart = part;
+        final int fParts = parts;
+        final long fScheduledId = scheduledId;
+        final Context app = context.getApplicationContext();
+        final PendingResult pending = goAsync();
+        new Thread(() -> {
+            try {
+                applyReport(app, fMsgId, kind, fPart, fParts, ok,
+                        ok ? 0 : result, fScheduledId);
+            } finally {
+                pending.finish();
+            }
+        }).start();
     }
 
     /** wiadomosci://raport/<msgId>/<część>/<sent|delivered> → {msgId, część}. */
@@ -159,16 +173,19 @@ public class DeliveryReceiver extends BroadcastReceiver {
             ed.commit();
         }
         if (r.state == SmsReportLogic.SENT
-                || r.state == SmsReportLogic.DELIVERED) {
+                || r.state == SmsReportLogic.DELIVERED
+                || r.state == SmsReportLogic.UNDELIVERED) {
             updateProvider(ctx, msgId, true);
-        } else if (r.state == SmsReportLogic.FAILED) {
+        } else if (r.state == SmsReportLogic.FAILED
+                || r.state == SmsReportLogic.PARTIAL_FAILED) {
             updateProvider(ctx, msgId, false);
         }
         // Wiązanie z wpisem zaplanowanym tylko przy pierwszym
         // przejściu do stanu końcowego wysyłki.
         if (r.scheduledId != 0 && !SmsReportLogic.isTerminal(prevState)
                 && SmsReportLogic.isTerminal(r.state)) {
-            boolean success = r.state != SmsReportLogic.FAILED;
+            boolean success = r.state != SmsReportLogic.FAILED
+                    && r.state != SmsReportLogic.PARTIAL_FAILED;
             String error = success ? "" : failureText(r);
             ScheduledMessages.onSmsReport(ctx, r.scheduledId, success, error);
         }
@@ -265,10 +282,43 @@ public class DeliveryReceiver extends BroadcastReceiver {
             String merged = MmsReportLogic.merge(current, state);
             if (merged == null || merged.equals(current)) return;
             SharedPreferences.Editor ed =
-                    sp.edit().putString(String.valueOf(msgId), merged);
+                    sp.edit().putString(String.valueOf(msgId), merged)
+                            .putLong(msgId + ":at", System.currentTimeMillis());
             pruneLocked(sp, ed, msgId);
             ed.commit();
         }
+    }
+
+    /**
+     * Kasuje rekord raportu wiadomości (po ponowieniu wysyłki stary
+     * wpis znika z rozmowy, więc jego stan „nie wysłano” nie może
+     * zostać i straszyć przy nowej wiadomości o tym samym id).
+     */
+    public static void forget(Context ctx, long msgId) {
+        if (msgId == 0) return;
+        synchronized (LOCK) {
+            sp(ctx).edit()
+                    .remove(AGG_PREFIX + msgId)
+                    .remove(String.valueOf(msgId))
+                    .commit();
+        }
+    }
+
+    /** Stan z timeoutem „wysyłanie” (30 min): po nim wolno ponowić. */
+    public static String getEffectiveState(Context ctx, long msgId, long date) {
+        String state = getState(ctx, msgId);
+        if (!STATE_SENDING.equals(state)) return state;
+        long updated = 0;
+        SharedPreferences sp = sp(ctx);
+        SmsReportLogic.Record r =
+                SmsReportLogic.decode(sp.getString(AGG_PREFIX + msgId, null));
+        if (r != null) updated = r.updatedAt;
+        if (updated <= 0) updated = sp.getLong(msgId + ":at", 0);
+        long basis = updated > 0 ? updated : date;
+        if (basis > 0 && System.currentTimeMillis() - basis > SENDING_TIMEOUT_MS) {
+            return STATE_FAILED;
+        }
+        return state;
     }
 
     public static String getState(Context ctx, long msgId) {
@@ -284,10 +334,13 @@ public class DeliveryReceiver extends BroadcastReceiver {
             case SmsReportLogic.SENT: return STATE_SENT;
             case SmsReportLogic.DELIVERED: return STATE_DELIVERED;
             case SmsReportLogic.FAILED: return STATE_FAILED;
+            case SmsReportLogic.PARTIAL_FAILED: return STATE_PARTIAL;
+            case SmsReportLogic.UNDELIVERED: return STATE_UNDELIVERED;
             default: return STATE_SENDING;
         }
     }
 
+    /** Etykieta statusu po polsku (zgodność; UI używa label(Context, …)). */
     public static String label(String state) {
         if (state == null) return "";
         switch (state) {
@@ -297,6 +350,24 @@ public class DeliveryReceiver extends BroadcastReceiver {
             case STATE_READ: return " · ✓✓ odczytano";
             case STATE_FAILED: return " · ⚠ nie wysłano";
             case STATE_UNDELIVERED: return " · ⚠ niedoręczono";
+            case STATE_PARTIAL: return " · ⚠ wysłano częściowo";
+            default: return "";
+        }
+    }
+
+    /** Etykieta statusu w języku systemu (strings.xml PL/EN, v0.30.0). */
+    public static String label(Context ctx, String state) {
+        if (state == null || ctx == null) return label(state);
+        switch (state) {
+            case STATE_SENDING: return ctx.getString(R.string.status_sending);
+            case STATE_SENT: return ctx.getString(R.string.status_sent);
+            case STATE_DELIVERED: return ctx.getString(R.string.status_delivered);
+            case STATE_READ: return ctx.getString(R.string.status_read);
+            case STATE_FAILED: return ctx.getString(R.string.status_failed);
+            case STATE_UNDELIVERED:
+                return ctx.getString(R.string.status_undelivered);
+            case STATE_PARTIAL:
+                return " · ⚠ wysłano częściowo";
             default: return "";
         }
     }

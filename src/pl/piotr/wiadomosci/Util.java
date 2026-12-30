@@ -80,6 +80,36 @@ public final class Util {
         return address;
     }
 
+    /**
+     * Uri miniatury zdjęcia kontaktu dla numeru albo null, gdy
+     * kontakt nie ma zdjęcia / brak uprawnienia READ_CONTACTS
+     * (uprawnienie jest w manifeście od dawna — awatary v0.31.0
+     * nie dokładają nowych uprawnień). Wołać poza wątkiem głównym
+     * albo przez Avatars (cache + wątek tła).
+     */
+    public static Uri contactPhotoUri(Context ctx, String address) {
+        if (address == null || address.trim().isEmpty()) return null;
+        if (!hasPerm(ctx, android.Manifest.permission.READ_CONTACTS)) return null;
+        try {
+            Uri uri = Uri.withAppendedPath(
+                    ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                    Uri.encode(address.trim()));
+            Cursor c = ctx.getContentResolver().query(uri,
+                    new String[]{ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI},
+                    null, null, null);
+            if (c != null) {
+                try {
+                    if (c.moveToFirst()) {
+                        String photo = c.getString(0);
+                        if (photo != null && !photo.trim().isEmpty()) {
+                            return Uri.parse(photo);
+                        }
+                    }
+                } finally { c.close(); }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
 
     /** Mapa id -> adres z tabeli canonical_addresses (jedno zapytanie dla wszystkich wątków). */
     public static Map<String, String> canonicalAddresses(Context ctx) {
@@ -217,16 +247,17 @@ public final class Util {
             new java.util.concurrent.atomic.AtomicLong();
 
     // ------------------------------------------------------------------
-    // Dual SIM (v0.15.0) — bez nowych uprawnień.
+    // Dual SIM (v0.15.0; lista kart od v0.30.0 z READ_PHONE_STATE).
     //
     // Wybór karty zapisuje Prefs (subId albo -1 = systemowa). Lista
-    // aktywnych subskrypcji wymaga READ_PHONE_STATE, którego świadomie
-    // NIE dodajemy: bez niego availableSubscriptions() zwraca pustą
-    // listę (UI pokazuje tylko „Systemowa (domyślna)”), a walidacja
-    // wyboru degraduje się do próby użycia wybranej karty — błąd
-    // nieaktywnej karty zgłosi system czytelnym kodem, wiadomość
-    // zostanie oznaczona jako nieudana. Gdy uprawnienie jest już
-    // przyznane z innego powodu, lista i walidacja działają w pełni,
+    // aktywnych subskrypcji wymaga READ_PHONE_STATE — od v0.30.0
+    // uprawnienie jest w manifeście, ale prosimy o nie dopiero na
+    // ekranie wyboru karty (SimPickerActivity, z wyjaśnieniem).
+    // Bez zgody availableSubscriptions() zwraca pustą listę, działa
+    // karta systemowa, a walidacja zapisanego wyboru degraduje się
+    // do próby użycia wybranej karty — błąd nieaktywnej karty
+    // zgłosi system czytelnym kodem, wiadomość zostanie oznaczona
+    // jako nieudana. Z zgodą lista i walidacja działają w pełni,
     // a karta na pewno nieaktywna jest omijana na rzecz domyślnej.
     // ------------------------------------------------------------------
 
@@ -302,7 +333,8 @@ public final class Util {
                 if (!SimLogic.isPlausibleSubId(subId)) continue;
                 StringBuilder label = new StringBuilder();
                 int slot = info.getSimSlotIndex();
-                label.append(slot >= 0 ? "SIM " + (slot + 1) : "Karta SIM");
+                label.append(slot >= 0 ? "SIM " + (slot + 1)
+                        : ctx.getString(R.string.sim_card_label));
                 CharSequence display = info.getDisplayName();
                 CharSequence carrier = info.getCarrierName();
                 String name = display != null && display.length() > 0
@@ -311,7 +343,9 @@ public final class Util {
                 if (!name.trim().isEmpty()) {
                     label.append(" · ").append(name.trim());
                 }
-                if (subId == defaultId) label.append(" (domyślna SMS)");
+                if (subId == defaultId) label.append(" (")
+                        .append(ctx.getString(R.string.sim_default_badge))
+                        .append(")");
                 out.add(new SimOption(subId, label.toString(),
                         subId == defaultId));
             }
@@ -401,10 +435,14 @@ public final class Util {
      */
     public static long sendSms(Context ctx, String address, String body,
                                long scheduledId) {
-        String signature = Prefs.getString(ctx, Prefs.SIGNATURE, "").trim();
-        if (!signature.isEmpty() && !body.endsWith(signature)) {
-            body = body + "\n" + signature;
-        }
+        // Walidacja przed SmsManager/providerem (v0.30.0): pusty
+        // adres albo treść z samych spacji kończą się czytelnym
+        // błędem u wywołującego, a nie wpisem-widmem w rozmowie.
+        String error = SmsSendLogic.validationError(address, body);
+        if (error != null) throw new IllegalArgumentException(error);
+        address = SmsSendLogic.normalizeAddress(address);
+        body = SmsSendLogic.applySignature(body,
+                Prefs.getString(ctx, Prefs.SIGNATURE, ""));
         boolean delivery = Prefs.getBool(ctx, Prefs.DELIVERY, false);
         // Wybrana karta SIM (dual SIM) albo systemowa; fallback
         // do domyślnej przy nieprawidłowej/nieaktywnej karcie.
@@ -490,14 +528,29 @@ public final class Util {
 
     /** Tekst licznika znaków, np. „123 znaki · 1 SMS (zostało 37)”. */
     public static String counterText(String body) {
-        if (body == null || body.isEmpty()) return "0 znaków";
+        return counterText(body, "");
+    }
+
+    /** Licznik z podpisem doklejanym przy wysyłce (v0.32.0). */
+    public static String counterText(String body, String signature) {
+        String text = body == null ? "" : body;
+        String sig = signature == null ? "" : signature.trim();
+        String full = sig.isEmpty() || text.contains(sig)
+                ? text : text + "\n" + sig;
+        if (full.isEmpty()) return "0 znaków";
         try {
-            int[] r = android.telephony.SmsMessage.calculateLength(body, false);
+            int[] r = android.telephony.SmsMessage.calculateLength(full, false);
             int parts = r[0];
             int remaining = r[2];
-            return body.length() + " znaków · " + parts + " SMS (zostało " + remaining + ")";
+            String base = full.length() + " znaków · " + parts
+                    + " SMS (zostało " + remaining + ")";
+            if (!sig.isEmpty() && !text.contains(sig)) {
+                base += " · z podpisem";
+            }
+            if (parts >= 4) base += " · długa wiadomość";
+            return base;
         } catch (Exception e) {
-            return body.length() + " znaków";
+            return full.length() + " znaków";
         }
     }
 
@@ -531,6 +584,10 @@ public final class Util {
                 + "• wysyłanie SMS — żeby wysyłać Twoje wiadomości,\n"
                 + "• odbiór SMS/MMS — żeby zapisywać nowe wiadomości i pokazywać powiadomienia,\n"
                 + "• kontakty — tylko żeby zamiast numeru pokazać nazwę osoby,\n"
+                + "• karty SIM (stan telefonu) — tylko na ekranie wyboru karty "
+                + "w ustawieniach, żeby pokazać listę kart (slot i operatora) "
+                + "do wysyłki SMS/MMS; bez tej zgody działa karta systemowa, "
+                + "a numeru telefonu aplikacja nie odczytuje,\n"
                 + "• powiadomienia — żeby informować o nowych wiadomościach "
                 + "i pozwalać na szybką odpowiedź bez otwierania aplikacji,\n"
                 + "• uruchamianie po restarcie telefonu i dokładne alarmy — "
@@ -570,38 +627,195 @@ public final class Util {
 
     /** Stabilny identyfikator powiadomienia rozmowy (do anulowania po przeczytaniu). */
     public static int notificationId(long threadId, String address) {
-        if (threadId > 0) return 100000 + (int) (threadId & 0xffffff);
-        int h = address == null ? 0 : Math.abs(address.hashCode() & 0xffffff);
-        return 20000000 + h;
+        return NotificationLogic.notificationId(threadId, address);
     }
 
-    /** Anuluje powiadomienie rozmowy (np. po szybkiej odpowiedzi). */
+    // ------------------------------------------------------------------
+    // Rejestr widocznej rozmowy (v0.16.0).
+    //
+    // ConversationActivity zgłasza tu rozmowę aktualnie na ekranie
+    // (onResume / przełączenie karty) i wyrejestrowuje ją w onPause.
+    // Odbiorniki i notifyMessage dzięki temu nie pokazują banera nad
+    // otwartą rozmową, tylko od razu oznaczają wiadomość jako
+    // przeczytaną. Rejestr jest w pamięci procesu — po ubiciu procesu
+    // rozmowa z definicji nie jest widoczna.
+    // ------------------------------------------------------------------
+
+    private static volatile long visibleThreadId = -1;
+    private static volatile String visibleAddress = "";
+
+    /** Zgłasza rozmowę jako widoczną na ekranie (ConversationActivity). */
+    public static void setVisibleConversation(long threadId, String address) {
+        visibleThreadId = threadId;
+        visibleAddress = address == null ? "" : address;
+    }
+
+    /** Wyrejestrowuje widoczną rozmowę (tylko własną rejestrację). */
+    public static void clearVisibleConversation(long threadId, String address) {
+        if (NotificationLogic.isVisibleConversation(
+                visibleThreadId, visibleAddress, threadId, address)) {
+            visibleThreadId = -1;
+            visibleAddress = "";
+        }
+    }
+
+    /** Czy wiadomość należy do rozmowy aktualnie otwartej na ekranie. */
+    public static boolean isConversationVisible(long threadId, String address) {
+        return NotificationLogic.isVisibleConversation(
+                visibleThreadId, visibleAddress, threadId, address);
+    }
+
+    /**
+     * Anuluje powiadomienie rozmowy — wariant z thread_id i wariant
+     * adresowy (MMS oczekujący przed pobraniem miał id z adresu) —
+     * oraz podsumowanie grupy, gdy nie zostało żadne powiadomienie
+     * rozmowy.
+     */
     public static void cancelNotification(Context ctx, long threadId, String address) {
         try {
             NotificationManager nm = (NotificationManager)
                     ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) nm.cancel(notificationId(threadId, address));
+            if (nm == null) return;
+            nm.cancel(notificationId(threadId, address));
+            if (address != null && !address.trim().isEmpty()) {
+                nm.cancel(notificationId(-1, address));
+            }
+            cleanupGroupSummary(nm);
+            scheduleSummaryCleanup(ctx);
+        } catch (Exception ignored) {}
+    }
+
+    /** Anuluje powiadomienie po id (akcje powiadomienia) + podsumowanie. */
+    public static void cancelNotificationById(Context ctx, int notifId) {
+        try {
+            NotificationManager nm = (NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            nm.cancel(notifId);
+            cleanupGroupSummary(nm);
+            scheduleSummaryCleanup(ctx);
         } catch (Exception ignored) {}
     }
 
     /**
-     * Oznacza całą rozmowę jako przeczytaną (SMS i MMS).
-     * Zwraca thread_id albo -1, gdy nie udało się go ustalić.
+     * Kasuje podsumowanie grupy, gdy nie ma już aktywnych powiadomień
+     * rozmów. Wywoływane po każdym anulowaniu; przesunięcie
+     * powiadomienia przez użytkownika zgłasza deleteIntent
+     * (NotificationActionReceiver.ACTION_DISMISSED).
+     */
+    /**
+     * Ponowne sprzątanie podsumowania po chwili: anulowanie
+     * powiadomienia w systemie jest asynchroniczne, więc natychmiastowe
+     * sprawdzenie aktywnych powiadomień może jeszcze widzieć kasowane.
+     */
+    private static void scheduleSummaryCleanup(final Context ctx) {
+        final Context app = ctx.getApplicationContext();
+        new Thread(() -> {
+            try {
+                Thread.sleep(500);
+                cleanupGroupSummary(app);
+            } catch (InterruptedException ignored) {}
+        }).start();
+    }
+
+    /** Sprzątanie podsumowania grupy (po przesunięciu powiadomienia). */
+    public static void cleanupGroupSummary(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) cleanupGroupSummary(nm);
+        } catch (Exception ignored) {}
+    }
+
+    static void cleanupGroupSummary(NotificationManager nm) {
+        try {
+            android.service.notification.StatusBarNotification[] active =
+                    nm.getActiveNotifications();
+            if (active == null) return;
+            boolean anyConversation = false;
+            boolean summaryPresent = false;
+            for (android.service.notification.StatusBarNotification sbn : active) {
+                Notification n = sbn.getNotification();
+                if (n == null) continue;
+                if (sbn.getId() == NotificationLogic.SUMMARY_NOTIFICATION_ID) {
+                    summaryPresent = true;
+                } else if (NotificationLogic.GROUP_KEY.equals(n.getGroup())) {
+                    anyConversation = true;
+                }
+            }
+            if (summaryPresent && !anyConversation) {
+                nm.cancel(NotificationLogic.SUMMARY_NOTIFICATION_ID);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Szuka istniejącego wątku dla adresu BEZ tworzenia nowego
+     * (MMS oczekujący nie może tworzyć pustej rozmowy na liście).
+     * Dopasowanie po znormalizowanym kluczu adresu z tabeli
+     * canonical_addresses; zwraca -1, gdy wątku jeszcze nie ma.
+     */
+    public static long findThreadIdByAddress(Context ctx, String address) {
+        if (address == null || address.trim().isEmpty()
+                || address.contains(",")) {
+            return -1;
+        }
+        String wantedKey = ThreadStateLogic.keyFor(address);
+        if (wantedKey.isEmpty()) return -1;
+        java.util.Set<String> canonicalIds = new java.util.HashSet<>();
+        for (Map.Entry<String, String> e : canonicalAddresses(ctx).entrySet()) {
+            if (wantedKey.equals(ThreadStateLogic.keyFor(e.getValue()))) {
+                canonicalIds.add(e.getKey());
+            }
+        }
+        if (canonicalIds.isEmpty()) return -1;
+        try {
+            Cursor c = ctx.getContentResolver().query(
+                    Uri.parse("content://mms-sms/conversations?simple=true"),
+                    new String[]{"_id", "recipient_ids"}, null, null, null);
+            if (c != null) {
+                try {
+                    while (c.moveToNext()) {
+                        String recipients = c.getString(1);
+                        if (recipients == null) continue;
+                        String[] parts = recipients.trim().split("\\s+");
+                        if (parts.length == 1 && canonicalIds.contains(parts[0])) {
+                            return c.getLong(0);
+                        }
+                    }
+                } finally { c.close(); }
+            }
+        } catch (Exception ignored) {}
+        return -1;
+    }
+
+    /**
+     * Jedyna funkcja oznaczania rozmowy jako przeczytanej (v0.16.0):
+     * SMS i MMS, tylko skrzynka odbiorcza, READ=1 i SEEN=1 dla
+     * wierszy z (read=0 OR seen=0) — także tych, które inna aplikacja
+     * oznaczyła tylko częściowo. Po oznaczeniu kasuje powiadomienie
+     * rozmowy (oba warianty id) i odświeża licznik na ikonie.
+     * Wołać w tle (zapytania do providera). Zwraca thread_id albo -1,
+     * gdy nie udało się go ustalić.
      */
     public static long markThreadRead(Context ctx, long threadId, String address) {
         long tid = threadId;
         if (tid <= 0 && address != null && !address.trim().isEmpty()) {
-            try {
-                tid = Telephony.Threads.getOrCreateThreadId(ctx, address.trim());
-            } catch (Exception ignored) {}
+            tid = findThreadIdByAddress(ctx, address);
         }
+        // Bez getOrCreateThreadId: oznaczanie przeczytanych nie może
+        // tworzyć pustego wątku dla adresu bez historii (v0.32.0).
         if (tid <= 0) return -1;
         try {
             ContentValues v = new ContentValues();
             v.put(Telephony.Sms.READ, 1);
             v.put(Telephony.Sms.SEEN, 1);
             ctx.getContentResolver().update(Telephony.Sms.CONTENT_URI, v,
-                    Telephony.Sms.THREAD_ID + "=? AND " + Telephony.Sms.READ + "=0",
+                    Telephony.Sms.THREAD_ID + "=? AND "
+                            + Telephony.Sms.TYPE + "="
+                            + Telephony.Sms.MESSAGE_TYPE_INBOX
+                            + " AND (" + Telephony.Sms.READ + "=0 OR "
+                            + Telephony.Sms.SEEN + "=0)",
                     new String[]{String.valueOf(tid)});
         } catch (Exception ignored) {}
         try {
@@ -609,23 +823,56 @@ public final class Util {
             v.put(Telephony.Mms.READ, 1);
             v.put(Telephony.Mms.SEEN, 1);
             ctx.getContentResolver().update(Telephony.Mms.CONTENT_URI, v,
-                    Telephony.Mms.THREAD_ID + "=? AND " + Telephony.Mms.READ + "=0",
+                    Telephony.Mms.THREAD_ID + "=? AND "
+                            + Telephony.Mms.MESSAGE_BOX + "="
+                            + Telephony.Mms.MESSAGE_BOX_INBOX
+                            + " AND (" + Telephony.Mms.READ + "=0 OR "
+                            + Telephony.Mms.SEEN + "=0)",
                     new String[]{String.valueOf(tid)});
         } catch (Exception ignored) {}
+        cancelNotification(ctx, tid, address);
         UnreadBadge.refreshAsync(ctx);
         return tid;
     }
 
+    /**
+     * Kanał powiadomień o wiadomościach wg ustawień: wibracja, dźwięk,
+     * baner heads-up (IMPORTANCE_HIGH) albo spokojne powiadomienie
+     * (IMPORTANCE_DEFAULT — dźwięk i wibracja zostają) oraz podgląd na
+     * ekranie blokady. Kanał jest niezmienny po utworzeniu, więc każda
+     * kombinacja ma odrębne, wersjonowane id (NotificationLogic).
+     */
     private static String ensureMessageChannel(Context ctx, NotificationManager nm,
                                                boolean preview) {
-        boolean vibrate = Prefs.getBool(ctx, Prefs.NOTIF_VIBRATE, true);
-        boolean sound = Prefs.getBool(ctx, Prefs.NOTIF_SOUND, true);
-        // Kanał powiadomień jest niezmienny po utworzeniu, więc każda kombinacja
-        // wibracji/dźwięku ma własny kanał.
-        String channelId = "wiadomosci_w" + (vibrate ? 1 : 0) + "_d" + (sound ? 1 : 0);
+        return ensureMessageChannel(ctx, nm, preview, null);
+    }
+
+    /**
+     * Kanał powiadomienia z trybem per rozmowa (v0.22.0): tryb
+     * rozmowy nadpisuje dźwięk/wibrację/baner i wchodzi w id kanału
+     * (kanał jest niezmienny po utworzeniu).
+     */
+    private static String ensureMessageChannel(Context ctx, NotificationManager nm,
+                                               boolean preview, String address) {
+        int mode = address == null ? PerThreadNotif.MODE_DEFAULT
+                : PerThreadNotif.modeFor(ctx, address);
+        Boolean pv = PerThreadNotif.vibrate(mode);
+        Boolean ps = PerThreadNotif.sound(mode);
+        Boolean ph = PerThreadNotif.headsUp(mode);
+        boolean vibrate = pv != null ? pv
+                : Prefs.getBool(ctx, Prefs.NOTIF_VIBRATE, true);
+        boolean sound = ps != null ? ps
+                : Prefs.getBool(ctx, Prefs.NOTIF_SOUND, true);
+        boolean headsUp = ph != null ? ph
+                : Prefs.getBool(ctx, Prefs.NOTIF_HEADS_UP, true);
+        String channelId = NotificationLogic.channelId(
+                vibrate, sound, headsUp, preview)
+                + (mode == PerThreadNotif.MODE_DEFAULT ? "" : "_r" + mode);
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(channelId, "Wiadomości",
-                    NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel ch = new NotificationChannel(channelId,
+                    NotificationLogic.channelName(headsUp),
+                    headsUp ? NotificationManager.IMPORTANCE_HIGH
+                            : NotificationManager.IMPORTANCE_DEFAULT);
             ch.setDescription("Nowe wiadomości SMS i MMS");
             ch.enableVibration(vibrate);
             if (vibrate) ch.setVibrationPattern(new long[]{0, 250, 120, 250});
@@ -642,9 +889,144 @@ public final class Util {
     }
 
     /**
+     * Styl powiadomienia z akumulacją: ostatnie nieprzeczytane SMS-y
+     * rozmowy (najstarszy u góry) albo sama bieżąca treść, gdy nie ma
+     * ich w bazie (MMS, rozmowa bez wątku). Person nadawcy od API 28;
+     * na starszych wariant z nazwą tekstową. Wołać tylko przy
+     * widocznym podglądzie treści.
+     */
+    private static Notification.Style messagingStyle(Context ctx, String title,
+                                                     String text, long threadId,
+                                                     String address) {
+        List<String[]> recent = new ArrayList<>(); // {treść, data ms}
+        if (threadId > 0) {
+            try {
+                Cursor c = ctx.getContentResolver().query(
+                        Telephony.Sms.CONTENT_URI,
+                        new String[]{Telephony.Sms.BODY, Telephony.Sms.DATE},
+                        Telephony.Sms.THREAD_ID + "=? AND "
+                                + Telephony.Sms.TYPE + "="
+                                + Telephony.Sms.MESSAGE_TYPE_INBOX
+                                + " AND " + Telephony.Sms.READ + "=0",
+                        new String[]{String.valueOf(threadId)},
+                        Telephony.Sms.DATE + " DESC LIMIT "
+                                + NotificationLogic.MAX_STYLE_MESSAGES);
+                if (c != null) {
+                    try {
+                        while (c.moveToNext()) {
+                            String body = c.getString(0);
+                            if (body != null && !body.isEmpty()) {
+                                recent.add(0, new String[]{body,
+                                        String.valueOf(c.getLong(1))});
+                            }
+                        }
+                    } finally { c.close(); }
+                }
+            } catch (Exception ignored) {}
+        }
+        long now = System.currentTimeMillis();
+        if (recent.isEmpty()) {
+            recent.add(new String[]{text, String.valueOf(now)});
+        } else if (!recent.get(recent.size() - 1)[0].equals(text)) {
+            // Bieżąca treść spoza bazy SMS (np. „Wiadomość MMS”)
+            // dokleja się na końcu, z limitem liczby pozycji.
+            recent.add(new String[]{text, String.valueOf(now)});
+            while (recent.size() > NotificationLogic.MAX_STYLE_MESSAGES) {
+                recent.remove(0);
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.app.Person sender = new android.app.Person.Builder()
+                    .setName(title)
+                    .setKey(address == null || address.isEmpty()
+                            ? title : address)
+                    .build();
+            android.app.Person self = new android.app.Person.Builder()
+                    .setName("Ja")
+                    .build();
+            Notification.MessagingStyle style =
+                    new Notification.MessagingStyle(self);
+            for (String[] m : recent) {
+                style.addMessage(m[0], Long.parseLong(m[1]), sender);
+            }
+            return style;
+        }
+        Notification.MessagingStyle style =
+                new Notification.MessagingStyle("Ja");
+        for (String[] m : recent) {
+            style.addMessage(m[0], Long.parseLong(m[1]), title);
+        }
+        return style;
+    }
+
+    /**
+     * Podsumowanie grupy powiadomień rozmów. Ciche (onlyAlertOnce,
+     * bez dźwięku z buildera — kanał niesie ustawienia, ale
+     * podsumowanie nigdy nie alarmuje samo z siebie po pierwszym
+     * pokazaniu); kasowane przez cleanupGroupSummary, gdy zniknie
+     * ostatnie powiadomienie rozmowy.
+     */
+    private static void notifyGroupSummary(Context ctx, NotificationManager nm,
+                                           boolean preview) {
+        // Osobny cichy kanał: podsumowanie nigdy nie alarmuje samo
+        // (dźwięk/wibracja/baner należą do powiadomienia rozmowy).
+        String channelId = "wiadomosci_podsumowanie";
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(channelId,
+                    "Podsumowanie wiadomości",
+                    NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("Grupowanie powiadomień rozmów");
+            ch.enableVibration(false);
+            ch.setSound(null, null);
+            ch.setLockscreenVisibility(preview
+                    ? Notification.VISIBILITY_PUBLIC
+                    : Notification.VISIBILITY_PRIVATE);
+            nm.createNotificationChannel(ch);
+        }
+        Intent open = new Intent(ctx, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi = PendingIntent.getActivity(ctx, 777002, open,
+                PendingIntent.FLAG_UPDATE_CURRENT
+                        | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(ctx, channelId)
+                : new Notification.Builder(ctx);
+        b.setSmallIcon(R.drawable.ic_notification)
+                .setColor(Ui.accent(ctx))
+                .setContentTitle("Wiadomości")
+                .setContentText("Nowe wiadomości")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setGroup(NotificationLogic.GROUP_KEY)
+                .setGroupSummary(true)
+                .setOnlyAlertOnce(true)
+                .setPriority(Notification.PRIORITY_LOW)
+                .setNumber(Math.max(1, UnreadBadge.countUnread(ctx)))
+                .setVisibility(preview
+                        ? Notification.VISIBILITY_PUBLIC
+                        : Notification.VISIBILITY_PRIVATE);
+        if (Build.VERSION.SDK_INT >= 24) {
+            b.setStyle(new Notification.InboxStyle()
+                    .setSummaryText("Nowe wiadomości"));
+        }
+        try {
+            nm.notify(NotificationLogic.SUMMARY_NOTIFICATION_ID, b.build());
+        } catch (Exception ignored) {}
+    }
+
+    /**
      * Powiadomienie o nowej wiadomości SMS/MMS. Wywoływane tylko dla
      * rozmów niewyciszonych i niezablokowanych (decyzja w odbiornikach);
-     * tutaj respektujemy ustawienia powiadomień i podglądu treści.
+     * tutaj respektujemy ustawienia powiadomień, banera i podglądu
+     * treści. Jedno powiadomienie na rozmowę (stałe id, akumulacja
+     * MessagingStyle, grupa z podsumowaniem, onlyAlertOnce — seria
+     * wiadomości nie alarmuje banerem przy każdej kolejnej).
+     * Wiadomość do rozmowy otwartej na ekranie nie pokazuje
+     * powiadomienia wcale i od razu oznacza się jako przeczytana
+     * (przy włączonym ustawieniu oznaczania po otwarciu).
      * Akcje: „Odpowiedz” (RemoteInput, wysyła SMS do nadawcy — można
      * wyłączyć w Ustawieniach → Powiadomienia) oraz
      * „Oznacz jako przeczytane”.
@@ -656,6 +1038,18 @@ public final class Util {
      * podglądzie tytuł też nie zdradza nadawcy (S9).
      */
     public static void notifyMessage(Context ctx, String title, String text, long threadId, String address) {
+        // Rozmowa otwarta na ekranie: bez banera i powiadomienia,
+        // wiadomość od razu przeczytana (separator „Nowe wiadomości”
+        // przechwytuje ConversationActivity przed oznaczeniem).
+        if (isConversationVisible(threadId, address)) {
+            cancelNotification(ctx, threadId, address);
+            if (Prefs.getBool(ctx, Prefs.MARK_READ, true)) {
+                final long tid = threadId;
+                final String addr = address;
+                new Thread(() -> markThreadRead(ctx, tid, addr)).start();
+            }
+            return;
+        }
         if (!Prefs.getBool(ctx, Prefs.NOTIF, true)) return;
         // Tryb „nie przeszkadzać” w aplikacji (harmonogram nocny):
         // wiadomość jest zapisana i licznik na ikonie się aktualizuje,
@@ -667,9 +1061,16 @@ public final class Util {
         }
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
+        // MMS oczekujący przychodzi bez thread_id: jeśli rozmowa już
+        // istnieje, powiadomienie dostaje jej id (jedno powiadomienie
+        // na rozmowę także przed pobraniem treści).
+        if (threadId <= 0 && address != null && !address.trim().isEmpty()) {
+            long found = findThreadIdByAddress(ctx, address);
+            if (found > 0) threadId = found;
+        }
         boolean locked = AppLock.enabled(ctx);
         boolean preview = !locked && Prefs.notifPreviewVisible(ctx);
-        String channelId = ensureMessageChannel(ctx, nm, preview);
+        String channelId = ensureMessageChannel(ctx, nm, preview, address);
         Intent open;
         if (threadId > 0 || (address != null && !address.isEmpty())) {
             open = new Intent(ctx, ConversationActivity.class);
@@ -690,27 +1091,51 @@ public final class Util {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(ctx, channelId)
                 : new Notification.Builder(ctx);
+        Boolean phMode = PerThreadNotif.headsUp(
+                PerThreadNotif.modeFor(ctx, address));
+        boolean headsUp = phMode != null ? phMode
+                : Prefs.getBool(ctx, Prefs.NOTIF_HEADS_UP, true);
+        int notifId = notificationId(threadId, address);
+        Intent dismissed = new Intent(ctx, NotificationActionReceiver.class)
+                .setAction(NotificationActionReceiver.ACTION_DISMISSED)
+                .setData(Uri.parse("wiadomosci://odrzucone/" + notifId))
+                .putExtra("notif_id", notifId);
+        PendingIntent dismissedPi = PendingIntent.getBroadcast(ctx,
+                0x3000000 + (notifId & 0xffffff), dismissed,
+                PendingIntent.FLAG_UPDATE_CURRENT
+                        | PendingIntent.FLAG_IMMUTABLE);
         b.setSmallIcon(R.drawable.ic_notification)
                 .setColor(Ui.accent(ctx))
                 .setContentTitle(shownTitle)
                 .setContentText(shownText)
                 .setContentIntent(pi)
+                .setDeleteIntent(dismissedPi)
                 .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setGroup(NotificationLogic.GROUP_KEY)
+                // Seria wiadomości z tej samej rozmowy aktualizuje
+                // powiadomienie bez ponownego banera/dźwięku/wibracji.
+                .setOnlyAlertOnce(true)
+                .setPriority(headsUp ? Notification.PRIORITY_HIGH
+                        : Notification.PRIORITY_DEFAULT)
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(true)
                 // Licznik nieprzeczytanych dla launcherów liczących
                 // badge z powiadomień (m.in. HONOR/MagicOS).
                 .setNumber(Math.max(1, UnreadBadge.countUnread(ctx)))
                 .setVisibility(preview
                         ? Notification.VISIBILITY_PUBLIC : Notification.VISIBILITY_PRIVATE);
-        if (preview) b.setStyle(new Notification.BigTextStyle().bigText(text));
+        if (preview) {
+            b.setStyle(messagingStyle(ctx, title, text, threadId, address));
+        }
 
         boolean singleAddress = address != null && !address.trim().isEmpty()
                 && !address.contains(",");
-        int notifId = notificationId(threadId, address);
         if (!locked && singleAddress
                 && Prefs.getBool(ctx, Prefs.NOTIF_QUICK_REPLY, true)) {
             android.app.RemoteInput remoteInput =
                     new android.app.RemoteInput.Builder(NotificationActionReceiver.KEY_REPLY)
-                            .setLabel("Odpowiedz…")
+                            .setLabel(ctx.getString(R.string.notif_reply_hint))
                             .build();
             Intent replyIntent = new Intent(ctx, NotificationActionReceiver.class)
                     .setAction(NotificationActionReceiver.ACTION_REPLY)
@@ -726,7 +1151,7 @@ public final class Util {
             PendingIntent replyPi = PendingIntent.getBroadcast(ctx,
                     0x1000000 + (notifId & 0xffffff), replyIntent, replyFlags);
             Notification.Action replyAction = new Notification.Action.Builder(
-                    R.drawable.ic_notification, "Odpowiedz", replyPi)
+                    R.drawable.ic_notification, ctx.getString(R.string.action_reply), replyPi)
                     .addRemoteInput(remoteInput)
                     .setAllowGeneratedReplies(false)
                     .build();
@@ -744,12 +1169,146 @@ public final class Util {
                     0x2000000 + (notifId & 0xffffff), readIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             b.addAction(new Notification.Action.Builder(
-                    R.drawable.ic_notification, "Oznacz jako przeczytane", readPi)
+                    R.drawable.ic_notification, ctx.getString(R.string.action_mark_read), readPi)
                     .build());
+        }
+        if (!locked && singleAddress) {
+            // Akcje porządkowe (v0.22.0): Archiwizuj / Blokuj / Spam
+            // oraz Kopiuj kod, gdy wiadomość zawiera kod OTP.
+            String otp = preview ? FeaturesLogic.extractOtp(text) : null;
+            if (otp != null) {
+                addNotifAction(ctx, b, NotificationActionReceiver.ACTION_COPY_CODE,
+                        ctx.getString(R.string.notif_copy_code) + " " + otp, threadId, address, notifId, otp, 0x4000000);
+            }
+            // Android pokazuje maks. 3 akcje. Priorytet: Odpowiedz,
+            // Przeczytane, Kopiuj kod. Bez kodu dokładamy Archiwizuj;
+            // Blokuj/Spam zostaje w aplikacji, zamiast znikać losowo
+            // jako czwarta/piąta akcja (v0.32.0).
+            if (otp == null) {
+                addNotifAction(ctx, b, NotificationActionReceiver.ACTION_ARCHIVE,
+                        ctx.getString(R.string.notif_archive), threadId, address, notifId, null, 0x5000000);
+            }
         }
         try {
             nm.notify(notifId, b.build());
+            notifyGroupSummary(ctx, nm, preview);
         } catch (Exception ignored) {}
+    }
+
+    private static void addNotifAction(Context ctx, Notification.Builder b,
+                                       String action, String label,
+                                       long threadId, String address,
+                                       int notifId, String extra, int base) {
+        Intent intent = new Intent(ctx, NotificationActionReceiver.class)
+                .setAction(action)
+                .setData(Uri.parse("wiadomosci://akcja/" + action + "/"
+                        + threadId + "/" + Uri.encode(address.trim())))
+                .putExtra("thread_id", threadId)
+                .putExtra("address", address.trim())
+                .putExtra("notif_id", notifId);
+        if (extra != null) intent.putExtra("kod", extra);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx,
+                base + (notifId & 0xffffff), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT
+                        | PendingIntent.FLAG_IMMUTABLE);
+        b.addAction(new Notification.Action.Builder(
+                R.drawable.ic_notification, label, pi).build());
+    }
+
+    /**
+     * Auto-czyszczenie (v0.22.0, domyślnie wyłączone): stare kody
+     * OTP oraz rozmowy promocyjne/spam starsze niż ustawiony okres
+     * trafiają do kosza (z kopią, jak ręczne usuwanie). Wołać w tle.
+     */
+    public static void runAutoCleanup(Context ctx) {
+        if (!isDefaultSmsApp(ctx)) return;
+        long now = System.currentTimeMillis();
+        int otpIdx = Prefs.getInt(ctx, Prefs.OTP_AUTO_DELETE, 0);
+        int otpDays = otpIdx == 1 ? 1 : otpIdx == 2 ? 7 : 0;
+        if (otpDays > 0) {
+            try {
+                Cursor c = ctx.getContentResolver().query(
+                        Telephony.Sms.CONTENT_URI,
+                        new String[]{Telephony.Sms._ID, Telephony.Sms.BODY,
+                                Telephony.Sms.DATE, Telephony.Sms.ADDRESS},
+                        Telephony.Sms.TYPE + "="
+                                + Telephony.Sms.MESSAGE_TYPE_INBOX,
+                        null, Telephony.Sms.DATE + " ASC");
+                if (c != null) {
+                    try {
+                        while (c.moveToNext()) {
+                            long id = c.getLong(0);
+                            if (!FeaturesLogic.otpExpired(c.getString(1),
+                                    c.getLong(2), now, otpDays)) continue;
+                            BackupFormat.TrashEntry entry =
+                                    new BackupFormat.TrashEntry();
+                            entry.kind = "wiadomosc";
+                            entry.title = contactName(ctx, c.getString(3));
+                            entry.address = c.getString(3) == null
+                                    ? "" : c.getString(3);
+                            MessageStore.captureMessage(ctx, false, id,
+                                    entry.sms, entry.mms);
+                            if (entry.total() > 0
+                                    && Trash.save(ctx, entry) == null) {
+                                continue;
+                            }
+                            ctx.getContentResolver().delete(
+                                    Uri.parse("content://sms/" + id),
+                                    null, null);
+                        }
+                    } finally { c.close(); }
+                }
+            } catch (Exception ignored) {}
+        }
+        int cleanIdx = Prefs.getInt(ctx, Prefs.AUTO_CLEANUP, 0);
+        int cleanDays = cleanIdx == 1 ? 30 : cleanIdx == 2 ? 90 : 0;
+        if (cleanDays > 0) {
+            try {
+                Cursor c = ctx.getContentResolver().query(
+                        Uri.parse("content://mms-sms/conversations?simple=true"),
+                        new String[]{"_id", "date", "snippet",
+                                "recipient_ids"},
+                        null, null, "date ASC");
+                java.util.Map<String, String> canonical = canonicalAddresses(ctx);
+                if (c != null) {
+                    try {
+                        while (c.moveToNext()) {
+                            long tid = c.getLong(0);
+                            long date = c.getLong(1);
+                            String snippet = c.getString(2);
+                            String recipients = c.getString(3);
+                            String address = "";
+                            if (recipients != null) {
+                                String first = recipients.trim().split("\\s+")[0];
+                                String a = canonical.get(first);
+                                if (a != null) address = a;
+                            }
+                            int mask = ThreadStates.maskFor(ctx, address);
+                            boolean spam = ThreadStateLogic.has(mask,
+                                    ThreadStateLogic.SPAM);
+                            boolean promo =
+                                    FeaturesLogic.isPromoSnippet(snippet);
+                            if (!FeaturesLogic.cleanupEligible(promo,
+                                    spam, date, now, cleanDays)) continue;
+                            BackupFormat.TrashEntry entry =
+                                    new BackupFormat.TrashEntry();
+                            entry.kind = "rozmowa";
+                            entry.title = contactName(ctx, address);
+                            entry.address = address;
+                            MessageStore.captureThread(ctx, tid,
+                                    entry.sms, entry.mms);
+                            if (entry.total() > 0
+                                    && Trash.save(ctx, entry) == null) {
+                                continue;
+                            }
+                            ctx.getContentResolver().delete(
+                                    Uri.parse("content://mms-sms/conversations/"
+                                            + tid), null, null);
+                        }
+                    } finally { c.close(); }
+                }
+            } catch (Exception ignored) {}
+        }
     }
 
     private static final Object INFO_ID_LOCK = new Object();
@@ -827,8 +1386,9 @@ public final class Util {
 
     public static boolean isDark(Context ctx) {
         int theme = Prefs.theme(ctx);
-        if (theme == 1) return false;
-        if (theme == 2) return true;
+        if (theme == AppearanceLogic.THEME_LIGHT) return false;
+        // Ciemny i AMOLED (czysta czerń, v0.31.0) wymuszają ciemny.
+        if (AppearanceLogic.themeForcesDark(theme)) return true;
         int mode = ctx.getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
         return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES;

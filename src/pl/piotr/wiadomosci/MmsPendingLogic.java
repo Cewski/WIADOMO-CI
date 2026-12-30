@@ -316,14 +316,19 @@ public final class MmsPendingLogic {
     public static long nextAutoRetryMs(List<Entry> entries, long nowMs) {
         long best = 0;
         for (Entry e : entries) {
-            if (e == null || e.state == STATE_DOWNLOADING
-                    || e.state == STATE_EXPIRED) {
-                continue;
-            }
+            if (e == null || e.state == STATE_EXPIRED) continue;
             if (e.attempts >= MAX_AUTO_ATTEMPTS || isExpired(e, nowMs)) {
                 continue;
             }
-            long when = Math.max(e.nextRetryMs, nowMs);
+            long when;
+            if (e.state == STATE_DOWNLOADING) {
+                // Zawieszone pobieranie też dostaje job (v0.32.0):
+                // budzimy się, gdy minie próg uznania za zawieszone.
+                when = Math.max(nowMs,
+                        e.lastAttemptMs + DOWNLOADING_STALE_MS + 1000L);
+            } else {
+                when = Math.max(e.nextRetryMs, nowMs);
+            }
             if (best == 0 || when < best) best = when;
         }
         return best;

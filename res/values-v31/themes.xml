@@ -6,6 +6,6 @@
         <item name="android:statusBarColor">#2F5D50</item>
         <!-- Splash screen Androida 12+ -->
         <item name="android:windowSplashScreenBackground">#2F5D50</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_blue_foreground</item>
     </style>
 </resources>

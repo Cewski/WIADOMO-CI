@@ -1,8 +1,6 @@
 package pl.piotr.wiadomosci;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.ContentValues;
 import android.database.ContentObserver;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,36 +10,23 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.text.SpannableString;
-import android.text.Spanned;
 import android.text.method.LinkMovementMethod;
-import android.text.style.BackgroundColorSpan;
-import android.text.style.ClickableSpan;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.UnderlineSpan;
 import android.provider.Telephony;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.widget.ProgressBar;
-import android.media.MediaPlayer;
-import android.media.MediaRecorder;
-import android.media.MediaMetadataRetriever;
-import android.Manifest;
 import android.content.pm.PackageManager;
 import java.io.File;
-import java.nio.file.Files;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -60,159 +45,164 @@ public class ConversationActivity extends Activity {
         long id;
         long date;
         boolean outgoing;
+        /** Tylko prawdziwa skrzynka odbiorcza (nie draft/failed). */
+        boolean incoming;
         String text = "";
         List<Uri> images = new ArrayList<>();
+        List<String> imageMimes = new ArrayList<>();
         List<Uri> audios = new ArrayList<>();
         List<Uri> videos = new ArrayList<>();
+        List<FilePart> files = new ArrayList<>();
         boolean isMms;
         boolean read = true;
     }
 
-    private long threadId;
-    private String address = "";
-    private LinearLayout messagesBox;
-    private ScrollView scroll;
-    private EditText input;
-    private TextView titleView;
-    private TextView subView;
-    private TextView avatarView;
+    /** Załącznik generyczny MMS (PDF/ZIP/vCard/CSV/TXT). */
+    static class FilePart {
+        final Uri uri;
+        final String mime;
+        final String name;
+        FilePart(Uri uri, String mime, String name) {
+            this.uri = uri;
+            this.mime = mime == null ? "" : mime;
+            this.name = name == null ? "" : name;
+        }
+    }
+
+    // Moduły wydzielone z tej klasy (refaktoryzacja bez zmiany
+    // zachowania): każdy trzyma własny stan, a ekran rozmowy jest
+    // dla nich hostem (dostęp pakietowy do wspólnych pól i metod).
+    final ConversationAttachments attachments =
+            new ConversationAttachments(this);
+    final ConversationMenus menus = new ConversationMenus(this);
+    final ConversationBubbles bubbles = new ConversationBubbles(this);
+    final ConversationMedia media = new ConversationMedia(this);
+    final ConversationSearch search = new ConversationSearch(this);
+
+    long threadId;
+    String address = "";
+    // Historia rozmowy: RecyclerView (v0.24.0, wcześniej
+    // ScrollView + LinearLayout z wszystkimi dymkami naraz).
+    // Wiersze (przyciski paginacji, separatory dni, separator
+    // „Nowe wiadomości”, dymki) buduje adapter na żądanie;
+    // okno paginacji i logika przewijania bez zmian.
+    RecyclerView scroll;
+    LinearLayoutManager layoutManager;
+    ConversationAdapter messagesAdapter;
+    final List<Row> rows = new ArrayList<>();
+    // Pozycja wiersza separatora „Nowe wiadomości” albo -1.
+    int separatorItemPos = -1;
+    // Pozycje wierszy wiadomości z okna [windowStart, windowEnd).
+    final List<Integer> msgItemPositions = new ArrayList<>();
+    // render() ma nie ruszać przewijania (expandOlder/expandNewer
+    // same odtwarzają kotwicę widoku po dołożeniu partii).
+    private boolean suppressRenderScroll = false;
+
+    static class Row {
+        static final int EMPTY = 0;
+        static final int PAGE_OLDER = 1;
+        static final int DAY = 2;
+        static final int SEPARATOR = 3;
+        static final int MSG = 4;
+        static final int PAGE_NEWER = 5;
+
+        final int type;
+        final int msgIndex;
+        final String day;
+        final int count;
+        final long stableId;
+
+        Row(int type, int msgIndex, String day, int count, long stableId) {
+            this.type = type;
+            this.msgIndex = msgIndex;
+            this.day = day;
+            this.count = count;
+            this.stableId = stableId;
+        }
+    }
+    EditText input;
+    TextView titleView;
+    TextView subView;
+    private android.widget.FrameLayout avatarBox;
     private TextView counterView;
-    private LinearLayout attachPreviewBox;
-    private Uri pendingImage;
-    private Uri pendingVideo;
-    private Uri pendingFile;
-    private VideoTranscoder.Info pendingVideoInfo;
-    // Jakość MMS tej jednej wiadomości (start: ustawienie globalne).
-    private int pendingQuality = MmsQuality.DEFAULT;
-    private long pendingImageEstimate = -1; // bajty po kompresji, -1 = liczenie
-    private int voiceQuality = MmsQuality.DEFAULT;
-    private java.io.File cameraVideoFile;
+    // Pasek ręcznego oznaczania przeczytanych (v0.17.0).
+    private LinearLayout markReadBar;
+    private TextView markReadLabel;
+    int unreadIncomingCount = 0;
     private boolean initialized = false;
+    // Czy ekran rozmowy jest na pierwszym planie (rejestr widocznej
+    // rozmowy w Util + oznaczanie przeczytanych tylko przy widoku).
+    private boolean resumed = false;
     private Bundle savedState;
     // Karty rozmów jak w przeglądarce
     private final List<Tabs.Tab> tabs = new ArrayList<>();
     private int activeTab = 0;
     private boolean tabsEnabled = true;
     private LinearLayout tabsBar;
-    private HorizontalScrollView tabsScroll;
+    HorizontalScrollView tabsScroll;
     private final Map<String, Integer> unreadByTab = new HashMap<>();
-    private static final int REQ_PICK_IMAGE = 601;
-    private static final int REQ_RECORD_AUDIO = 602;
-    private static final int REQ_PICK_VIDEO = 603;
-    private static final int REQ_RECORD_VIDEO = 604;
-    private static final int REQ_EXPORT_TXT = 605;
-    private static final int REQ_EXPORT_PDF = 606;
-    private static final int REQ_PICK_FILE = 608;
+    static final int REQ_PICK_IMAGE = 601;
+    static final int REQ_RECORD_AUDIO = 602;
+    static final int REQ_PICK_VIDEO = 603;
+    static final int REQ_RECORD_VIDEO = 604;
+    static final int REQ_EXPORT_TXT = 605;
+    static final int REQ_EXPORT_PDF = 606;
+    static final int REQ_PICK_FILE = 608;
+    static final int REQ_CAMERA_PHOTO = 609;
+    static final int REQ_DICTATE = 610;
     // Wygląd tej rozmowy (kolor + tło), szablony i eksport (v0.13.0).
-    private LinearLayout headerView;
-    private TextView backView;
-    private TextView searchIconView;
-    private TextView menuIconView;
-    private TextView sendButton;
-    private ChatBackground.BackgroundView chatBgView;
-    private HorizontalScrollView templatesScroll;
-    private LinearLayout templatesBar;
-    private int convColor = ThreadAppearanceLogic.COLOR_DEFAULT;
-    private boolean openExportPending = false;
+    LinearLayout headerView;
+    TextView backView;
+    TextView searchIconView;
+    TextView menuIconView;
+    TextView sendButton;
+    ChatBackground.BackgroundView chatBgView;
     // Przewijanie: rozmowa otwiera się na najnowszej wiadomości i trzyma
     // dół tylko, dopóki użytkownik sam nie przewinie w górę.
-    private boolean stickToBottom = true;
+    boolean stickToBottom = true;
     private long renderedThreadId = Long.MIN_VALUE;
     // Anty-szarpanie: co najwyżej jeden zaplanowany skok na dół naraz,
     // a identyczne odświeżenia (obserwator bazy) nie budują listy od nowa.
     private boolean jumpScheduled = false;
-    private String lastRenderSignature = "";
+    String lastRenderSignature = "";
+    // Koalescencja ładowań (v0.30.0): w długiej rozmowie pełne
+    // przeładowanie jest drogie, a obserwator bazy + statusy +
+    // onResume potrafiły odpalić kilka równolegle (starsze mogło
+    // skończyć po nowszym i nadpisać widok). Teraz jedno ładowanie
+    // naraz; kolejne zgłoszenia w trakcie = jedno ponowienie po nim.
+    private boolean loadInFlight = false;
+    private boolean loadPending = false;
     private final Handler loadHandler = new Handler(Looper.getMainLooper());
     private final Runnable loadRunnable = this::loadMessages;
-    private TextView scrollDownButton;
-    private FrameLayout scrollFrame;
-    private static final LruCache<String, Bitmap> THUMB_CACHE =
+    TextView scrollDownButton;
+    FrameLayout scrollFrame;
+    static final LruCache<String, Bitmap> THUMB_CACHE =
             new LruCache<String, Bitmap>(8 * 1024 * 1024) {
                 @Override protected int sizeOf(String key, Bitmap bmp) {
                     return bmp.getByteCount();
                 }
             };
-    // Wiadomości głosowe
-    private LinearLayout voiceBox;
-    private MediaRecorder recorder;
-    private File voiceFile;
-    private long voiceStartedAt;
-    private long voiceDurationMs;
-    private boolean voiceRecording;
-    private final Handler voiceHandler = new Handler(Looper.getMainLooper());
-    private MediaPlayer player;
-    private Uri playingUri;
-    private TextView playingButton;
-    private ProgressBar playingBar;
-    private TextView playingTime;
-    private final Runnable voiceTick = new Runnable() {
-        @Override public void run() {
-            if (voiceRecording) {
-                long elapsed = System.currentTimeMillis() - voiceStartedAt;
-                showRecordingBar(elapsed);
-                if (elapsed >= MmsQuality.voiceMaxDurationMs(voiceQuality)) stopRecording();
-                else voiceHandler.postDelayed(this, 250);
-            }
-        }
-    };
-    // Odtwarzacz wideo w dymku (jeden naraz).
-    private android.widget.VideoView playingVideoView;
-    private TextView playingVideoButton;
-    private ImageView playingVideoThumb;
-    private Uri playingVideoUri;
-    private final Runnable playTick = new Runnable() {
-        @Override public void run() {
-            if (player != null && playingBar != null) {
-                try {
-                    int dur = Math.max(1, player.getDuration());
-                    int pos = player.getCurrentPosition();
-                    playingBar.setProgress((int) (1000L * pos / dur));
-                    if (playingTime != null) {
-                        playingTime.setText(formatDuration(pos) + " / "
-                                + formatDuration(dur));
-                    }
-                } catch (Exception ignored) {}
-                voiceHandler.postDelayed(this, 200);
-            }
-        }
-    };
     private ContentObserver messageObserver;
     // Separator „Nowe wiadomości”: przechwycony przy wejściu w rozmowę,
     // zanim wiadomości zostaną oznaczone jako przeczytane. Klucz: threadId,
     // wartość: {klucz wiadomości (SMS id / MMS -id), liczba nowych}.
     private final Map<Long, long[]> newSeparatorByThread = new HashMap<>();
     private long captureSeparatorForThread = Long.MIN_VALUE;
-    private View separatorView;
-    private TextView newMessagesButton;
-    // Wyszukiwarka w rozmowie
-    private LinearLayout searchBar;
-    private EditText searchInput;
-    private TextView searchCounter;
-    private TextView searchPrev;
-    private TextView searchNext;
-    private boolean searchOpen = false;
-    private String searchQuery = "";
-    private List<ThreadSearch.Hit> searchHits = new ArrayList<>();
-    private int activeHit = -1;
-    private int scrollBeforeSearch = 0;
-    private boolean searchJumpPending = false;
-    private List<Msg> currentMsgs = new ArrayList<>();
-    private final List<View> msgRows = new ArrayList<>();
-    private final Handler searchHandler = new Handler(Looper.getMainLooper());
-    private final Runnable searchRunnable = this::applySearchQuery;
+    TextView newMessagesButton;
+    List<Msg> currentMsgs = new ArrayList<>();
     // Paginacja długich rozmów: renderujemy tylko okno [windowStart, windowEnd)
     // z pełnej listy currentMsgs (wyszukiwarka widzi całą historię).
-    private int windowStart = 0;
-    private int windowEnd = 0;
+    int windowStart = 0;
+    int windowEnd = 0;
     private boolean windowInitialized = false;
-    private int[] windowBeforeSearch = null;
+    int[] windowBeforeSearch = null;
     private boolean userScrolled = false;
     private long lastExpandAt = 0;
     // Skok do wiadomości z wyszukiwarki globalnej (podświetlenie bez paska szukania).
     private long pendingFocusMsgId = -1;
     private boolean pendingFocusIsMms = false;
     private String pendingFocusQuery = "";
-    private boolean focusHighlight = false;
+    boolean focusHighlight = false;
     // Wysyłka z opóźnieniem: pasek „Wysyłanie… Cofnij”.
     private LinearLayout sendBar;
     private TextView sendBarLabel;
@@ -221,6 +211,7 @@ public class ConversationActivity extends Activity {
     private String pendingSendBody = "";
     private Uri pendingSendImage;
     private Uri pendingSendVideo;
+    private Uri pendingSendFile;
     private VideoTranscoder.Info pendingSendVideoInfo;
     private String pendingSendAddress = "";
     private String pendingSendTitle = "";
@@ -251,19 +242,29 @@ public class ConversationActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (input != null) out.putString("draft", input.getText().toString());
-        if (pendingImage != null) out.putString("pending_image", pendingImage.toString());
-        if (pendingVideo != null) out.putString("pending_video", pendingVideo.toString());
+        if (attachments.pendingImage != null)
+            out.putString("pending_image", attachments.pendingImage.toString());
+        if (attachments.pendingVideo != null)
+            out.putString("pending_video", attachments.pendingVideo.toString());
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (initialized) {
+            // Rozmowa na ekranie: odbiorniki nie pokażą banera nad nią,
+            // a zaległe powiadomienie tej rozmowy znika od razu.
+            Util.setVisibleConversation(threadId, address);
+            Util.cancelNotification(this, threadId, address);
+        }
         // Odśwież statusy doręczenia po powrocie na ekran.
         if (initialized) {
-            buildTemplatesBar();
-            applyConversationAppearance(false);
+            menus.buildTemplatesBar();
+            menus.applyConversationAppearance(false);
             loadMessages();
             refreshUnreadBadges();
+            focusComposer();
             UnreadBadge.refreshAsync(this);
             // Nowa wiadomość (np. pobrany MMS) odświeża otwartą rozmowę.
             if (messageObserver == null) {
@@ -288,6 +289,7 @@ public class ConversationActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        Util.clearVisibleConversation(threadId, address);
         if (messageObserver != null) {
             try { getContentResolver().unregisterContentObserver(messageObserver); }
             catch (Exception ignored) {}
@@ -295,19 +297,21 @@ public class ConversationActivity extends Activity {
         }
         loadHandler.removeCallbacks(loadRunnable);
         flushPendingSend();
-        stopPlayback();
-        stopVideoPlayback();
-        if (voiceRecording) cancelRecording();
+        media.stopPlayback();
+        media.stopVideoPlayback();
+        if (media.voiceRecording) media.cancelRecording();
         super.onDestroy();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
+        Util.clearVisibleConversation(threadId, address);
         saveCurrentDraft();
-        stopPlayback();
-        stopVideoPlayback();
-        if (voiceRecording) cancelRecording();
+        media.stopPlayback();
+        media.stopVideoPlayback();
+        if (media.voiceRecording) media.cancelRecording();
     }
 
     @Override
@@ -341,9 +345,9 @@ public class ConversationActivity extends Activity {
             }
         }
         activateTab(idx, true);
-        if (openExportPending) {
-            openExportPending = false;
-            showExportMenu();
+        if (menus.openExportPending) {
+            menus.openExportPending = false;
+            menus.showExportMenu();
         }
     }
 
@@ -351,7 +355,7 @@ public class ConversationActivity extends Activity {
     private void captureFocusExtras(Intent intent) {
         if (intent == null) return;
         if (intent.getBooleanExtra("open_export", false)) {
-            openExportPending = true;
+            menus.openExportPending = true;
         }
         long msgId = intent.getLongExtra("focus_msg_id", -1);
         if (msgId > 0) {
@@ -399,34 +403,59 @@ public class ConversationActivity extends Activity {
         ThreadAppearanceUi.onActivityResult(this, requestCode, resultCode, data);
         if (requestCode == REQ_PICK_IMAGE && resultCode == RESULT_OK
                 && data != null && data.getData() != null) {
-            attachImage(data.getData());
+            attachments.attachImage(data.getData());
         }
         if (requestCode == REQ_PICK_VIDEO && resultCode == RESULT_OK
                 && data != null && data.getData() != null) {
-            attachVideo(data.getData());
+            attachments.attachVideo(data.getData());
         }
         if (requestCode == REQ_PICK_FILE && resultCode == RESULT_OK
                 && data != null && data.getData() != null) {
-            pendingFile = data.getData();
-            pendingImage = null;
-            pendingVideo = null;
-            pendingVideoInfo = null;
-            pendingQuality = Prefs.mmsQuality(this);
-            showAttachPreview();
+            attachments.pendingFile = data.getData();
+            attachments.pendingImage = null;
+            attachments.pendingVideo = null;
+            attachments.pendingVideoInfo = null;
+            attachments.pendingQuality = Prefs.mmsQuality(this);
+            attachments.showAttachPreview();
         }
         if ((requestCode == REQ_EXPORT_TXT || requestCode == REQ_EXPORT_PDF)
                 && resultCode == RESULT_OK && data != null
                 && data.getData() != null) {
-            exportConversationTo(data.getData(),
+            menus.exportConversationTo(data.getData(),
                     requestCode == REQ_EXPORT_PDF);
         }
-        if (requestCode == REQ_RECORD_VIDEO) {
-            if (resultCode == RESULT_OK && cameraVideoFile != null
-                    && cameraVideoFile.exists() && cameraVideoFile.length() > 0) {
-                attachVideo(Uri.fromFile(cameraVideoFile));
+        if (requestCode == REQ_CAMERA_PHOTO) {
+            if (resultCode == RESULT_OK && attachments.cameraPhotoFile != null
+                    && attachments.cameraPhotoFile.exists() && attachments.cameraPhotoFile.length() > 0) {
+                attachments.attachImage(Uri.fromFile(attachments.cameraPhotoFile));
             } else {
-                if (cameraVideoFile != null) cameraVideoFile.delete();
-                cameraVideoFile = null;
+                if (attachments.cameraPhotoFile != null) attachments.cameraPhotoFile.delete();
+                attachments.cameraPhotoFile = null;
+                if (resultCode == RESULT_OK) {
+                    Toast.makeText(this, "Aparat nie zapisał zdjęcia.",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        }
+        if (requestCode == REQ_DICTATE && resultCode == RESULT_OK
+                && data != null) {
+            java.util.ArrayList<String> heard = data.getStringArrayListExtra(
+                    android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (heard != null && !heard.isEmpty() && input != null) {
+                String cur = input.getText().toString();
+                String add = heard.get(0);
+                input.setText(cur.isEmpty() ? add : cur + " " + add);
+                input.setSelection(input.getText().length());
+                input.requestFocus();
+            }
+        }
+        if (requestCode == REQ_RECORD_VIDEO) {
+            if (resultCode == RESULT_OK && attachments.cameraVideoFile != null
+                    && attachments.cameraVideoFile.exists() && attachments.cameraVideoFile.length() > 0) {
+                attachments.attachVideo(Uri.fromFile(attachments.cameraVideoFile));
+            } else {
+                if (attachments.cameraVideoFile != null) attachments.cameraVideoFile.delete();
+                attachments.cameraVideoFile = null;
                 if (resultCode == RESULT_OK) {
                     Toast.makeText(this,
                             "Aparat nie zapisał nagrania wideo.",
@@ -443,7 +472,7 @@ public class ConversationActivity extends Activity {
         if (requestCode == REQ_RECORD_AUDIO) {
             if (grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startRecording();
+                media.startRecording();
             } else {
                 Toast.makeText(this,
                         "Bez dostępu do mikrofonu nie da się nagrać wiadomości "
@@ -454,312 +483,34 @@ public class ConversationActivity extends Activity {
     }
 
     /** Menu załącznika MMS: zdjęcie, wideo z galerii albo nagranie kamerą. */
-    private void showAttachMenu() {
-        String[] options = {"📷 Zdjęcie z galerii", "🎬 Wideo z galerii",
-                "📹 Nagraj wideo kamerą", "📎 Plik (PDF, vCard, TXT, CSV, ZIP)"};
-        Ui.dialog(this)
-                .setTitle("Załącz do MMS")
-                .setItems(options, (dialog, which) -> {
-                    if (which == 0) pickImage();
-                    else if (which == 1) pickVideo();
-                    else if (which == 2) recordVideo();
-                    else pickFile();
-                })
-                .setNegativeButton("Anuluj", null)
-                .show();
+
+    /** Wyszarzony przycisk wysyłania przy pustym polu bez załącznika. */
+    void updateSendButtonState() {
+        if (sendButton == null || input == null) return;
+        boolean hasContent = !input.getText().toString().trim().isEmpty()
+                || attachments.pendingImage != null || attachments.pendingVideo != null
+                || attachments.pendingFile != null;
+        sendButton.setAlpha(hasContent ? 1f : 0.45f);
+        sendButton.setEnabled(hasContent);
+        input.setHint(attachments.pendingImage != null || attachments.pendingVideo != null
+                || attachments.pendingFile != null
+                ? R.string.hint_message_mms : R.string.hint_message_sms);
     }
 
-    private void pickImage() {
-        // Photo Picker systemowy (Android 13+), bez uprawnienia do zdjęć;
-        // na starszych wersjach klasyczny wybór pliku.
-        try {
-            startActivityForResult(Intent.createChooser(
-                    VideoUi.pickImageIntent(), "Wybierz zdjęcie MMS"),
-                    REQ_PICK_IMAGE);
-        } catch (Exception e) {
-            Toast.makeText(this, "Nie udało się otworzyć wyboru zdjęcia.",
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void pickVideo() {
-        try {
-            startActivityForResult(Intent.createChooser(
-                    VideoUi.pickVideoIntent(), "Wybierz wideo MMS"),
-                    REQ_PICK_VIDEO);
-        } catch (Exception e) {
-            // Photo Picker bez wideo na tym telefonie: klasyczny wybór pliku.
+    /** Fokus i klawiatura przy otwarciu rozmowy (jak Google Messages). */
+    void focusComposer() {
+        if (input == null) return;
+        input.requestFocus();
+        input.post(() -> {
             try {
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                i.setType("video/*");
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                startActivityForResult(Intent.createChooser(i,
-                        "Wybierz wideo MMS"), REQ_PICK_VIDEO);
-            } catch (Exception e2) {
-                Toast.makeText(this, "Nie udało się otworzyć wyboru wideo.",
-                        Toast.LENGTH_LONG).show();
-            }
-        }
-    }
-
-    private void recordVideo() {
-        // Nagrywa aplikacja aparatu (intent), bez uprawnienia CAMERA.
-        cameraVideoFile = VideoUi.cameraOutputFile(this);
-        try {
-            startActivityForResult(
-                    VideoUi.recordVideoIntent(this, cameraVideoFile),
-                    REQ_RECORD_VIDEO);
-        } catch (Exception e) {
-            cameraVideoFile = null;
-            Toast.makeText(this,
-                    "Nie udało się otworzyć aparatu do nagrania wideo.",
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void pickFile() {
-        try {
-            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-            i.setType("*/*");
-            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                    "application/pdf", "text/x-vcard", "text/vcard",
-                    "text/plain", "text/csv", "application/zip"});
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            startActivityForResult(Intent.createChooser(i,
-                    "Wybierz plik MMS"), REQ_PICK_FILE);
-        } catch (Exception e) {
-            Toast.makeText(this, "Nie udało się otworzyć wyboru pliku.",
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
-    /** Załącza zdjęcie: podgląd + szacowany rozmiar po kompresji. */
-    private void attachImage(final Uri uri) {
-        pendingImage = uri;
-        pendingVideo = null;
-        pendingFile = null;
-        pendingVideoInfo = null;
-        pendingQuality = Prefs.mmsQuality(this);
-        pendingImageEstimate = -1;
-        showAttachPreview();
-        estimatePendingImage();
-    }
-
-    /** Liczy w tle rozmiar zdjęcia po kompresji w wybranej jakości. */
-    private void estimatePendingImage() {
-        final Uri uri = pendingImage;
-        final int quality = pendingQuality;
-        if (uri == null) return;
-        pendingImageEstimate = -1;
-        new Thread(() -> {
-            long size;
-            try {
-                size = MmsManager.compressImage(this, uri, quality,
-                        input == null ? "" : input.getText().toString()).length;
-            } catch (Exception e) {
-                size = -2;
-            }
-            final long result = size;
-            runOnUiThread(() -> {
-                if (!uri.equals(pendingImage) || quality != pendingQuality) return;
-                pendingImageEstimate = result;
-                showAttachPreview();
-            });
-        }).start();
-    }
-
-    /** Szybka zmiana jakości MMS tylko dla tej jednej wiadomości. */
-    private void showPendingQualityDialog() {
-        String[] options = new String[MmsQuality.NAMES.length];
-        for (int i = 0; i < options.length; i++) {
-            options[i] = MmsQuality.DESCRIPTIONS[i];
-        }
-        Ui.dialog(this)
-                .setTitle("Jakość MMS tej wiadomości")
-                .setSingleChoiceItems(options, pendingQuality,
-                        (dialog, which) -> {
-                            dialog.dismiss();
-                            if (which == pendingQuality) return;
-                            pendingQuality = which;
-                            if (pendingImage != null) {
-                                pendingImageEstimate = -1;
-                                showAttachPreview();
-                                estimatePendingImage();
-                            } else if (pendingVideo != null) {
-                                reattachVideoWithQuality();
-                            } else {
-                                showAttachPreview();
-                            }
-                        })
-                .setNegativeButton("Anuluj", null)
-                .show();
-    }
-
-    /** Ponowny plan kompresji wideo po zmianie jakości tej wiadomości. */
-    private void reattachVideoWithQuality() {
-        final Uri uri = pendingVideo;
-        final int quality = pendingQuality;
-        pendingVideoInfo = null;
-        showAttachPreview();
-        new Thread(() -> {
-            try {
-                VideoTranscoder.Info info =
-                        VideoTranscoder.probe(this, uri, quality);
-                runOnUiThread(() -> {
-                    if (!uri.equals(pendingVideo)
-                            || quality != pendingQuality) return;
-                    pendingVideoInfo = info;
-                    showAttachPreview();
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, e.getMessage(),
-                        Toast.LENGTH_LONG).show());
-            }
-        }).start();
-    }
-
-    /** Załącza wideo: podgląd + sprawdzenie metadanych i planu kompresji. */
-    private void attachVideo(final Uri uri) {
-        pendingVideo = uri;
-        pendingImage = null;
-        pendingFile = null;
-        pendingVideoInfo = null;
-        pendingQuality = Prefs.mmsQuality(this);
-        showAttachPreview();
-        new Thread(() -> {
-            try {
-                VideoTranscoder.Info info =
-                        VideoTranscoder.probe(this, uri, pendingQuality);
-                runOnUiThread(() -> {
-                    if (!uri.equals(pendingVideo)) return;
-                    pendingVideoInfo = info;
-                    showAttachPreview();
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (!uri.equals(pendingVideo)) return;
-                    pendingVideo = null;
-                    pendingVideoInfo = null;
-                    showAttachPreview();
-                    Toast.makeText(this, e.getMessage(),
-                            Toast.LENGTH_LONG).show();
-                });
-            }
-        }).start();
-    }
-
-    private void clearAttachment() {
-        pendingImage = null;
-        pendingVideo = null;
-        pendingFile = null;
-        pendingVideoInfo = null;
-        pendingImageEstimate = -1;
-        if (cameraVideoFile != null) {
-            cameraVideoFile.delete();
-            cameraVideoFile = null;
-        }
-        showAttachPreview();
-    }
-
-    private void showAttachPreview() {
-        if (attachPreviewBox == null) return;
-        attachPreviewBox.removeAllViews();
-        if (pendingImage == null && pendingVideo == null && pendingFile == null) {
-            attachPreviewBox.setVisibility(View.GONE);
-            return;
-        }
-        attachPreviewBox.setVisibility(View.VISIBLE);
-        if (pendingVideo != null) {
-            final Uri video = pendingVideo;
-            FrameLayout thumbBox = new FrameLayout(this);
-            ImageView iv = VideoUi.thumbnailView(this, video, 96, 64);
-            iv.setContentDescription("Podgląd załączonego wideo. "
-                    + "Kliknij, aby odtworzyć na pełnym ekranie.");
-            thumbBox.addView(iv);
-            TextView play = new TextView(this);
-            play.setText("▶");
-            play.setTextSize(20);
-            play.setTextColor(Color.WHITE);
-            play.setGravity(Gravity.CENTER);
-            play.setBackground(Ui.oval(Color.argb(140, 0, 0, 0)));
-            play.setMinWidth(Util.dp(this, 48));
-            play.setMinHeight(Util.dp(this, 48));
-            play.setContentDescription("Odtwórz załączone wideo");
-            thumbBox.addView(play, new FrameLayout.LayoutParams(
-                    Util.dp(this, 48), Util.dp(this, 48), Gravity.CENTER));
-            thumbBox.setOnClickListener(v ->
-                    VideoUi.showFullscreen(this, video, "Załączone wideo MMS"));
-            attachPreviewBox.addView(thumbBox);
-            TextView label = new TextView(this);
-            label.setText(pendingVideoInfo == null
-                    ? "  🎬 Wideo MMS (jakość " + MmsQuality.name(pendingQuality)
-                            + ") — sprawdzanie rozmiaru i jakości…  "
-                    : "  🎬 " + pendingVideoInfo.message + "  ");
-            label.setTextSize(13);
-            label.setTextColor(Ui.text(this));
-            attachPreviewBox.addView(label, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        } else if (pendingFile != null) {
-            TextView label = new TextView(this);
-            String mime = getContentResolver().getType(pendingFile);
-            label.setText("  📎 Plik MMS ("
-                    + AttachmentLogic.displayLabel(mime, null)
-                    + "), jakość " + MmsQuality.name(pendingQuality) + "  ");
-            label.setTextSize(13);
-            label.setTextColor(Ui.text(this));
-            attachPreviewBox.addView(label, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        } else {
-            ImageView iv = new ImageView(this);
-            iv.setAdjustViewBounds(true);
-            iv.setMaxHeight(Util.dp(this, 110));
-            Bitmap bmp = decodeSampled(pendingImage, Util.dp(this, 200));
-            if (bmp != null) iv.setImageBitmap(bmp);
-            iv.setContentDescription("Podgląd załączonego zdjęcia MMS");
-            attachPreviewBox.addView(iv);
-            TextView label = new TextView(this);
-            label.setText("  📷 Zdjęcie MMS, jakość "
-                    + MmsQuality.name(pendingQuality) + " — "
-                    + (pendingImageEstimate > 0
-                            ? "ok. " + VideoPlan.formatSize(pendingImageEstimate)
-                                    + " po kompresji"
-                            : pendingImageEstimate == -2
-                                    ? "nie udało się oszacować rozmiaru"
-                                    : "szacowanie rozmiaru…")
-                    + "  ");
-            label.setTextSize(13);
-            label.setTextColor(Ui.text(this));
-            attachPreviewBox.addView(label, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        }
-        TextView qualityButton = new TextView(this);
-        qualityButton.setText("Jakość: " + MmsQuality.name(pendingQuality) + " ▾");
-        qualityButton.setTextSize(13);
-        qualityButton.setTextColor(Ui.accentText(this));
-        qualityButton.setGravity(Gravity.CENTER);
-        qualityButton.setMinWidth(Util.dp(this, 48));
-        qualityButton.setMinHeight(Util.dp(this, 48));
-        qualityButton.setPadding(Util.dp(this, 8), Util.dp(this, 6),
-                Util.dp(this, 8), Util.dp(this, 6));
-        qualityButton.setContentDescription(
-                "Zmień jakość MMS tej wiadomości, obecnie "
-                        + MmsQuality.name(pendingQuality));
-        qualityButton.setOnClickListener(v -> showPendingQualityDialog());
-        attachPreviewBox.addView(qualityButton);
-        TextView remove = new TextView(this);
-        remove.setText("✕ Usuń");
-        remove.setTextSize(13);
-        remove.setTextColor(Ui.accentText(this));
-        remove.setGravity(Gravity.CENTER);
-        remove.setMinWidth(Util.dp(this, 48));
-        remove.setMinHeight(Util.dp(this, 48));
-        remove.setPadding(Util.dp(this, 8), Util.dp(this, 6),
-                Util.dp(this, 8), Util.dp(this, 6));
-        remove.setContentDescription(pendingVideo != null
-                ? "Usuń załączone wideo" : "Usuń załączone zdjęcie");
-        remove.setOnClickListener(v -> clearAttachment());
-        attachPreviewBox.addView(remove);
-        Ui.applyFont(this, attachPreviewBox);
+                InputMethodManager imm = (InputMethodManager)
+                        getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.showSoftInput(input,
+                            InputMethodManager.SHOW_IMPLICIT);
+                }
+            } catch (Exception ignored) {}
+        });
     }
 
     private void init() {
@@ -823,8 +574,9 @@ public class ConversationActivity extends Activity {
         back.setOnClickListener(v -> finish());
         header.addView(back);
 
-        avatarView = Ui.avatar(this, title, 36);
-        header.addView(avatarView);
+        avatarBox = new android.widget.FrameLayout(this);
+        avatarBox.addView(Avatars.view(this, title, address, 36));
+        header.addView(avatarBox);
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -856,7 +608,7 @@ public class ConversationActivity extends Activity {
         searchIcon.setMinWidth(Util.dp(this, 48));
         searchIcon.setMinHeight(Util.dp(this, 48));
         searchIcon.setContentDescription("Szukaj w rozmowie");
-        searchIcon.setOnClickListener(v -> openSearch());
+        searchIcon.setOnClickListener(v -> search.openSearch());
         header.addView(searchIcon);
         TextView menuIcon = new TextView(this);
         menuIconView = menuIcon;
@@ -868,55 +620,55 @@ public class ConversationActivity extends Activity {
         menuIcon.setMinHeight(Util.dp(this, 48));
         menuIcon.setContentDescription("Menu rozmowy: zaplanuj wiadomość, "
                 + "przypomnienie, kolor i tło rozmowy, eksport, szukaj");
-        menuIcon.setOnClickListener(v -> showConversationMenu());
+        menuIcon.setOnClickListener(v -> menus.showConversationMenu());
         header.addView(menuIcon);
         root.addView(header);
 
         // Pasek wyszukiwania w rozmowie (ukryty do dotknięcia lupy).
-        searchBar = new LinearLayout(this);
-        searchBar.setOrientation(LinearLayout.HORIZONTAL);
-        searchBar.setGravity(Gravity.CENTER_VERTICAL);
-        searchBar.setBackgroundColor(Ui.surfaceVariant(this));
-        searchBar.setPadding(Util.dp(this, 8), Util.dp(this, 4),
+        search.searchBar = new LinearLayout(this);
+        search.searchBar.setOrientation(LinearLayout.HORIZONTAL);
+        search.searchBar.setGravity(Gravity.CENTER_VERTICAL);
+        search.searchBar.setBackgroundColor(Ui.surfaceVariant(this));
+        search.searchBar.setPadding(Util.dp(this, 8), Util.dp(this, 4),
                 Util.dp(this, 4), Util.dp(this, 4));
-        searchBar.setVisibility(View.GONE);
-        searchInput = new EditText(this);
-        searchInput.setHint("Szukaj w rozmowie…");
-        searchInput.setSingleLine(true);
-        searchInput.setTextSize(16);
-        searchInput.setTextColor(Ui.text(this));
-        searchInput.setHintTextColor(Ui.muted(this));
-        searchInput.setBackground(Ui.rounded(this, Ui.surface(this), 28));
-        searchInput.setPadding(Util.dp(this, 12), Util.dp(this, 8),
+        search.searchBar.setVisibility(View.GONE);
+        search.searchInput = new EditText(this);
+        search.searchInput.setHint("Szukaj w rozmowie…");
+        search.searchInput.setSingleLine(true);
+        search.searchInput.setTextSize(16);
+        search.searchInput.setTextColor(Ui.text(this));
+        search.searchInput.setHintTextColor(Ui.muted(this));
+        search.searchInput.setBackground(Ui.rounded(this, Ui.surface(this), 28));
+        search.searchInput.setPadding(Util.dp(this, 12), Util.dp(this, 8),
                 Util.dp(this, 12), Util.dp(this, 8));
-        searchInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        searchInput.setOnEditorActionListener((v, actionId, event) -> {
-            moveHit(1);
+        search.searchInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.searchInput.setOnEditorActionListener((v, actionId, event) -> {
+            search.moveHit(1);
             return true;
         });
-        searchInput.addTextChangedListener(new android.text.TextWatcher() {
+        search.searchInput.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(android.text.Editable s) {
-                searchHandler.removeCallbacks(searchRunnable);
-                searchHandler.postDelayed(searchRunnable, 200);
+                search.searchHandler.removeCallbacks(search.searchRunnable);
+                search.searchHandler.postDelayed(search.searchRunnable, 200);
             }
         });
-        searchBar.addView(searchInput, new LinearLayout.LayoutParams(0,
+        search.searchBar.addView(search.searchInput, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        searchCounter = new TextView(this);
-        searchCounter.setTextSize(13);
-        searchCounter.setTextColor(Ui.muted(this));
-        searchCounter.setGravity(Gravity.CENTER);
-        searchCounter.setPadding(Util.dp(this, 6), 0, Util.dp(this, 2), 0);
-        searchBar.addView(searchCounter);
-        searchPrev = searchBarButton("↑", "Poprzedni wynik", v -> moveHit(-1));
-        searchBar.addView(searchPrev);
-        searchNext = searchBarButton("↓", "Następny wynik", v -> moveHit(1));
-        searchBar.addView(searchNext);
-        searchBar.addView(searchBarButton("✕", "Zamknij wyszukiwarkę",
-                v -> closeSearch(true)));
-        root.addView(searchBar);
+        search.searchCounter = new TextView(this);
+        search.searchCounter.setTextSize(13);
+        search.searchCounter.setTextColor(Ui.muted(this));
+        search.searchCounter.setGravity(Gravity.CENTER);
+        search.searchCounter.setPadding(Util.dp(this, 6), 0, Util.dp(this, 2), 0);
+        search.searchBar.addView(search.searchCounter);
+        search.searchPrev = search.searchBarButton("↑", "Poprzedni wynik", v -> search.moveHit(-1));
+        search.searchBar.addView(search.searchPrev);
+        search.searchNext = search.searchBarButton("↓", "Następny wynik", v -> search.moveHit(1));
+        search.searchBar.addView(search.searchNext);
+        search.searchBar.addView(search.searchBarButton("✕", "Zamknij wyszukiwarkę",
+                v -> search.closeSearch(true)));
+        root.addView(search.searchBar);
 
         // Pasek kart rozmów jak w przeglądarce (przewijany poziomo).
         tabsBar = new LinearLayout(this);
@@ -931,14 +683,30 @@ public class ConversationActivity extends Activity {
         tabsScroll.setVisibility(tabsEnabled ? View.VISIBLE : View.GONE);
         root.addView(tabsScroll);
 
-        scroll = new ScrollView(this);
+        scroll = new RecyclerView(this);
+        layoutManager = new LinearLayoutManager(this);
+        scroll.setLayoutManager(layoutManager);
+        // Bez animatora elementów: odświeżenia i skoki natychmiastowe,
+        // jak w dawnym ScrollView (bez animowanego szarpania).
+        scroll.setItemAnimator(null);
+        // Dłuższa rozmowa: większy cache widoków dymków = mniej
+        // przebudów przy szybkim przewijaniu w obie strony.
+        scroll.setItemViewCacheSize(24);
+        scroll.getRecycledViewPool().setMaxRecycledViews(Row.MSG, 24);
+        messagesAdapter = new ConversationAdapter();
+        scroll.setAdapter(messagesAdapter);
+        int sidePad = contentSidePadding();
+        scroll.setPadding(sidePad, Util.dp(this, 6), sidePad, Util.dp(this, 6));
+        scroll.setClipToPadding(false);
         // Płynne przewijanie ręczne, bez wymuszania: trzymamy dół tylko,
-        // gdy użytkownik jest dokładnie na dole (tolerancja 2 dp).
-        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> {
-            stickToBottom = isExactlyAtBottom();
-            updateScrollDownButton();
-            updateNewMessagesButton();
-            maybeExpandWindow(y);
+        // gdy użytkownik jest dokładnie na dole.
+        scroll.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
+                stickToBottom = isExactlyAtBottom();
+                updateScrollDownButton();
+                updateNewMessagesButton();
+                maybeExpandWindow();
+            }
         });
         scroll.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == android.view.MotionEvent.ACTION_MOVE) {
@@ -946,14 +714,6 @@ public class ConversationActivity extends Activity {
             }
             return false; // nie blokujemy przewijania
         });
-        messagesBox = new LinearLayout(this);
-        // Brak reakcji na każdą zmianę wysokości: miniatury mają stały
-        // rozmiar, a podgląd linku rezerwuje miejsce, więc treść nie
-        // rośnie po otwarciu i nie ma czego dosuwać w pętli.
-        messagesBox.setOrientation(LinearLayout.VERTICAL);
-        int sidePad = contentSidePadding();
-        messagesBox.setPadding(sidePad, Util.dp(this, 6), sidePad, Util.dp(this, 6));
-        scroll.addView(messagesBox);
         scrollFrame = new FrameLayout(this);
         // Tło rozmowy (wzór albo własne zdjęcie) pod wiadomościami.
         chatBgView = new ChatBackground.BackgroundView(this);
@@ -961,7 +721,6 @@ public class ConversationActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         scroll.setBackgroundColor(Color.TRANSPARENT);
-        messagesBox.setBackgroundColor(Color.TRANSPARENT);
         scrollFrame.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1006,21 +765,21 @@ public class ConversationActivity extends Activity {
         root.addView(scrollFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        attachPreviewBox = new LinearLayout(this);
-        attachPreviewBox.setOrientation(LinearLayout.HORIZONTAL);
-        attachPreviewBox.setGravity(Gravity.CENTER_VERTICAL);
-        attachPreviewBox.setPadding(Util.dp(this, 10), Util.dp(this, 4),
+        attachments.attachPreviewBox = new LinearLayout(this);
+        attachments.attachPreviewBox.setOrientation(LinearLayout.HORIZONTAL);
+        attachments.attachPreviewBox.setGravity(Gravity.CENTER_VERTICAL);
+        attachments.attachPreviewBox.setPadding(Util.dp(this, 10), Util.dp(this, 4),
                 Util.dp(this, 10), Util.dp(this, 2));
-        attachPreviewBox.setVisibility(View.GONE);
-        root.addView(attachPreviewBox);
+        attachments.attachPreviewBox.setVisibility(View.GONE);
+        root.addView(attachments.attachPreviewBox);
 
-        voiceBox = new LinearLayout(this);
-        voiceBox.setOrientation(LinearLayout.HORIZONTAL);
-        voiceBox.setGravity(Gravity.CENTER_VERTICAL);
-        voiceBox.setPadding(Util.dp(this, 10), Util.dp(this, 4),
+        media.voiceBox = new LinearLayout(this);
+        media.voiceBox.setOrientation(LinearLayout.HORIZONTAL);
+        media.voiceBox.setGravity(Gravity.CENTER_VERTICAL);
+        media.voiceBox.setPadding(Util.dp(this, 10), Util.dp(this, 4),
                 Util.dp(this, 10), Util.dp(this, 2));
-        voiceBox.setVisibility(View.GONE);
-        root.addView(voiceBox);
+        media.voiceBox.setVisibility(View.GONE);
+        root.addView(media.voiceBox);
 
         // Pasek „Wysyłanie za N s… Cofnij” (wysyłka z opóźnieniem).
         sendBar = new LinearLayout(this);
@@ -1055,15 +814,48 @@ public class ConversationActivity extends Activity {
         root.addView(sendBar, sendBarLp);
 
         // Szybkie szablony: pasek chipów nad polem pisania (v0.13.0).
-        templatesBar = new LinearLayout(this);
-        templatesBar.setOrientation(LinearLayout.HORIZONTAL);
-        templatesBar.setGravity(Gravity.CENTER_VERTICAL);
-        templatesBar.setPadding(Util.dp(this, 8), Util.dp(this, 4),
+        menus.templatesBar = new LinearLayout(this);
+        menus.templatesBar.setOrientation(LinearLayout.HORIZONTAL);
+        menus.templatesBar.setGravity(Gravity.CENTER_VERTICAL);
+        menus.templatesBar.setPadding(Util.dp(this, 8), Util.dp(this, 4),
                 Util.dp(this, 8), Util.dp(this, 2));
-        templatesScroll = new HorizontalScrollView(this);
-        templatesScroll.setHorizontalScrollBarEnabled(false);
-        templatesScroll.addView(templatesBar);
-        root.addView(templatesScroll);
+        menus.templatesScroll = new HorizontalScrollView(this);
+        menus.templatesScroll.setHorizontalScrollBarEnabled(false);
+        menus.templatesScroll.addView(menus.templatesBar);
+        root.addView(menus.templatesScroll);
+
+        // Pasek ręcznego oznaczania przeczytanych (v0.17.0): tylko gdy
+        // automatyczne oznaczanie jest wyłączone i są nieprzeczytane.
+        markReadBar = new LinearLayout(this);
+        markReadBar.setOrientation(LinearLayout.HORIZONTAL);
+        markReadBar.setGravity(Gravity.CENTER_VERTICAL);
+        markReadBar.setBackground(Ui.rounded(this, Ui.primaryContainer(this), 20));
+        markReadBar.setPadding(Util.dp(this, 12), Util.dp(this, 2),
+                Util.dp(this, 6), Util.dp(this, 2));
+        markReadBar.setVisibility(View.GONE);
+        markReadLabel = new TextView(this);
+        markReadLabel.setTextSize(14.5f);
+        markReadLabel.setTextColor(Ui.onPrimaryContainer(this));
+        markReadBar.addView(markReadLabel, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView markReadButton = new TextView(this);
+        markReadButton.setText("Oznacz jako przeczytane");
+        markReadButton.setTextSize(15);
+        markReadButton.setTypeface(Typeface.DEFAULT_BOLD);
+        markReadButton.setTextColor(Ui.onPrimaryContainer(this));
+        markReadButton.setGravity(Gravity.CENTER);
+        markReadButton.setMinHeight(Util.dp(this, 48));
+        markReadButton.setPadding(Util.dp(this, 10), 0, Util.dp(this, 10), 0);
+        markReadButton.setContentDescription(
+                "Oznacz wszystkie wiadomości w tej rozmowie jako przeczytane");
+        markReadButton.setOnClickListener(v -> markReadManually());
+        markReadBar.addView(markReadButton);
+        LinearLayout.LayoutParams markReadLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        markReadLp.setMargins(Util.dp(this, 10), Util.dp(this, 4),
+                Util.dp(this, 10), 0);
+        root.addView(markReadBar, markReadLp);
 
         // Licznik znaków NAD polem pisania (v0.15.0): tuż nad composerem,
         // pod paskiem szybkich szablonów, wyrównany do prawej.
@@ -1092,7 +884,15 @@ public class ConversationActivity extends Activity {
         pill.setPadding(Util.dp(this, 4), Util.dp(this, 1), Util.dp(this, 4), Util.dp(this, 1));
 
         input = new EditText(this);
-        input.setHint("Napisz wiadomość…");
+        // Pole pisania jak AOSP/Google Messages (v0.22.0): klawiatura
+        // wie, że to wiadomość — wielka litera na początku zdania,
+        // autokorekta i podpowiedzi wg ustawień użytkownika.
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                | android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setHint(R.string.hint_message_sms);
         input.setMaxLines(4);
         input.setTextSize(16);
         input.setTextColor(Ui.text(this));
@@ -1110,7 +910,7 @@ public class ConversationActivity extends Activity {
             mic.setMinWidth(Util.dp(this, 48));
             mic.setMinHeight(Util.dp(this, 48));
             mic.setContentDescription("Nagraj wiadomość głosową");
-            mic.setOnClickListener(v -> onMicClicked());
+            mic.setOnClickListener(v -> media.onMicClicked());
             pill.addView(mic);
         }
         TextView attach = new TextView(this);
@@ -1121,7 +921,7 @@ public class ConversationActivity extends Activity {
         attach.setMinWidth(Util.dp(this, 48));
         attach.setMinHeight(Util.dp(this, 48));
         attach.setContentDescription("Załącz zdjęcie lub wideo MMS");
-        attach.setOnClickListener(v -> showAttachMenu());
+        attach.setOnClickListener(v -> attachments.showAttachMenu());
         pill.addView(attach);
         composer.addView(pill, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1132,7 +932,7 @@ public class ConversationActivity extends Activity {
                 + "zaplanuj wysyłkę na później");
         send.setOnClickListener(v -> sendCurrent());
         send.setOnLongClickListener(v -> {
-            showScheduleMenu();
+            menus.showScheduleMenu();
             return true;
         });
         LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(
@@ -1145,16 +945,24 @@ public class ConversationActivity extends Activity {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(android.text.Editable s) {
-                counterView.setText(Util.counterText(s.toString()));
+                counterView.setText(Util.counterText(s.toString(), Prefs.getString(ConversationActivity.this, Prefs.SIGNATURE, "")));
                 Tabs.Tab t = currentTab();
                 if (t != null) Tabs.saveDraft(ConversationActivity.this, t, s.toString());
+                updateSendButtonState();
             }
         });
-        counterView.setText(Util.counterText(""));
+        counterView.setText(Util.counterText("", Prefs.getString(this, Prefs.SIGNATURE, "")));
 
-        // Wysyłanie klawiszem Enter (ustawienie).
+        // Wysyłanie klawiszem Enter (ustawienie) + brak trybu
+        // pełnoekranowego edycji + opcjonalna klawiatura incognito.
+        int imeOpts = android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+        if (Prefs.getBool(this, Prefs.INCOGNITO_KEYBOARD, false)) {
+            imeOpts |= android.view.inputmethod.EditorInfo
+                    .IME_FLAG_NO_PERSONALIZED_LEARNING;
+        }
         if (Prefs.getBool(this, Prefs.ENTER_SEND, false)) {
-            input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+            input.setImeOptions(imeOpts
+                    | android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
             input.setOnEditorActionListener((v, actionId, event) -> {
                 sendCurrent();
                 return true;
@@ -1168,7 +976,11 @@ public class ConversationActivity extends Activity {
                 }
                 return false;
             });
+        } else {
+            input.setImeOptions(imeOpts
+                    | android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION);
         }
+        updateSendButtonState();
 
         Ui.applySystemBars(this);
         setContentView(root);
@@ -1176,37 +988,44 @@ public class ConversationActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                     () -> {
-                        if (searchOpen) closeSearch(true);
+                        if (search.searchOpen) search.closeSearch(true);
                         else if (focusHighlight) clearFocusHighlight();
                         else finish();
                     });
         }
         Ui.applyWindowInsets(root, header, composer);
         Ui.applyFont(this, root);
-        buildTemplatesBar();
+        menus.buildTemplatesBar();
         activateTab(activeTab, false);
-        if (openExportPending) {
-            openExportPending = false;
-            root.post(this::showExportMenu);
+        if (menus.openExportPending) {
+            menus.openExportPending = false;
+            root.post(menus::showExportMenu);
         }
         Bundle saved = savedState;
         if (saved != null) {
             String img = saved.getString("pending_image");
             if (img != null) {
-                attachImage(Uri.parse(img));
+                attachments.attachImage(Uri.parse(img));
             }
             String vid = saved.getString("pending_video");
             if (vid != null) {
-                attachVideo(Uri.parse(vid));
+                attachments.attachVideo(Uri.parse(vid));
             }
         }
     }
 
     /** Przełącza aktywną kartę, zachowując szkic poprzedniej. */
+    /** Awatar nagłówka: zdjęcie kontaktu albo kolorowy inicjał. */
+    private void refreshHeaderAvatar(String title, String addr) {
+        if (avatarBox == null) return;
+        avatarBox.removeAllViews();
+        avatarBox.addView(Avatars.view(this, title, addr, 36));
+    }
+
     private void activateTab(int index, boolean saveDraftFirst) {
         if (tabs.isEmpty()) return;
-        stopPlayback();
-        closeSearch(false);
+        media.stopPlayback();
+        search.closeSearch(false);
         focusHighlight = false;
         windowInitialized = false;
         userScrolled = false;
@@ -1224,29 +1043,34 @@ public class ConversationActivity extends Activity {
         }
         // Nagłówek rozmówcy
         titleView.setText(tab.title);
-        TextView fresh = Ui.avatar(this, tab.title, 36);
-        avatarView.setText(fresh.getText());
-        avatarView.setBackground(fresh.getBackground());
+        refreshHeaderAvatar(tab.title, tab.address);
         subView.setText(!address.isEmpty() && !address.equals(tab.title) ? address : "");
         // Szkic tej karty (załącznik nie przechodzi między kartami)
-        pendingImage = null;
-        pendingVideo = null;
-        pendingVideoInfo = null;
-        pendingImageEstimate = -1;
-        stopVideoPlayback();
-        showAttachPreview();
+        attachments.pendingImage = null;
+        attachments.pendingVideo = null;
+        attachments.pendingFile = null;
+        attachments.pendingVideoInfo = null;
+        attachments.pendingImageEstimate = -1;
+        media.stopVideoPlayback();
+        attachments.showAttachPreview();
         input.setText(Tabs.draft(this, tab));
         input.setSelection(input.getText().length());
-        counterView.setText(Util.counterText(input.getText().toString()));
+        counterView.setText(Util.counterText(input.getText().toString(), Prefs.getString(this, Prefs.SIGNATURE, "")));
         if (tabsEnabled) Tabs.save(this, tabs, activeTab);
-        applyConversationAppearance(false);
+        menus.applyConversationAppearance(false);
         renderTabsBar();
         resolveAddressIfNeeded(tab);
+        if (resumed) {
+            Util.setVisibleConversation(threadId, address);
+            Util.cancelNotification(this, threadId, address);
+        }
         // Separator nowych wiadomości przechwytujemy z pierwszego
         // załadowania, zanim oznaczymy rozmowę jako przeczytaną.
         captureSeparatorForThread = threadId;
         loadMessages();
         refreshUnreadBadges();
+        updateSendButtonState();
+        if (resumed) focusComposer();
     }
 
     private void resolveAddressIfNeeded(final Tabs.Tab tab) {
@@ -1267,9 +1091,7 @@ public class ConversationActivity extends Activity {
                     if (currentTab() == tab) {
                         address = first;
                         titleView.setText(name);
-                        TextView f = Ui.avatar(ConversationActivity.this, name, 36);
-                        avatarView.setText(f.getText());
-                        avatarView.setBackground(f.getBackground());
+                        refreshHeaderAvatar(name, first);
                         subView.setText(first.equals(name) ? "" : first);
                     }
                     if (tabsEnabled) Tabs.save(this, tabs, activeTab);
@@ -1302,7 +1124,7 @@ public class ConversationActivity extends Activity {
                     Util.dp(this, 4), Util.dp(this, 4));
             chip.setContentDescription("Karta rozmowy " + tab.title
                     + (active ? ", aktywna" : "") + ". Kliknij, aby przełączyć.");
-            chip.addView(Ui.avatar(this, tab.title, 28));
+            chip.addView(Avatars.view(this, tab.title, tab.address, 28));
             TextView name = new TextView(this);
             String label = tab.title;
             if (label.length() > 16) label = label.substring(0, 15) + "…";
@@ -1428,7 +1250,7 @@ public class ConversationActivity extends Activity {
                 try {
                     Cursor c = getContentResolver().query(Telephony.Sms.CONTENT_URI,
                             new String[]{"COUNT(*)"},
-                            Telephony.Sms.THREAD_ID + "=? AND " + Telephony.Sms.READ + "=0",
+                            Telephony.Sms.THREAD_ID + "=? AND " + Telephony.Sms.READ + "=0 AND " + Telephony.Sms.TYPE + "=" + Telephony.Sms.MESSAGE_TYPE_INBOX,
                             new String[]{String.valueOf(tab.threadId)}, null);
                     if (c != null) {
                         try { if (c.moveToFirst()) n += c.getInt(0); }
@@ -1438,7 +1260,7 @@ public class ConversationActivity extends Activity {
                 try {
                     Cursor c = getContentResolver().query(Telephony.Mms.CONTENT_URI,
                             new String[]{"COUNT(*)"},
-                            Telephony.Mms.THREAD_ID + "=? AND " + Telephony.Mms.READ + "=0",
+                            Telephony.Mms.THREAD_ID + "=? AND " + Telephony.Mms.READ + "=0 AND " + Telephony.Mms.MESSAGE_BOX + "=" + Telephony.Mms.MESSAGE_BOX_INBOX,
                             new String[]{String.valueOf(tab.threadId)}, null);
                     if (c != null) {
                         try { if (c.moveToFirst()) n += c.getInt(0); }
@@ -1461,347 +1283,23 @@ public class ConversationActivity extends Activity {
         return Util.dp(this, ScalingLogic.contentSidePaddingDp(widthDp, 10));
     }
 
-    private void showConversationMenu() {
-        int scheduled = ScheduledMessages.count(this);
-        int reminders = Reminders.count(this);
-        String title = titleView == null ? "Rozmowa"
-                : titleView.getText().toString();
-        String[] items = {
-                "🕐 Zaplanuj wiadomość…",
-                "Zaplanowane wiadomości" + (scheduled > 0 ? " (" + scheduled + ")" : ""),
-                "🔔 Przypomnij o tej rozmowie…",
-                "Przypomnienia" + (reminders > 0 ? " (" + reminders + ")" : ""),
-                "🎨 Kolor rozmowy…",
-                "🖼️ Tło rozmowy…",
-                "👥 MMS grupowy…",
-                "📄 Eksportuj rozmowę (TXT/PDF)…",
-                "🔍 Szukaj w rozmowie",
-        };
-        Ui.dialog(this)
-                .setTitle(title)
-                .setItems(items, (d, which) -> {
-                    switch (which) {
-                        case 0: scheduleCurrentMessage(); break;
-                        case 1:
-                            startActivity(new Intent(this, ScheduledActivity.class));
-                            break;
-                        case 2:
-                            Reminders.showPicker(this, threadId, address, title, null);
-                            break;
-                        case 3:
-                            startActivity(new Intent(this, ScheduledActivity.class));
-                            break;
-                        case 4:
-                            ThreadAppearanceUi.showColorPicker(this, address, title,
-                                    () -> applyConversationAppearance(true));
-                            break;
-                        case 5:
-                            ThreadAppearanceUi.showBackgroundPicker(this, address, title,
-                                    () -> applyConversationAppearance(false));
-                            break;
-                        case 6: showGroupMmsDialog(); break;
-                        case 7: showExportMenu(); break;
-                        default: openSearch();
-                    }
-                })
-                .show();
-    }
-
-    // ------------------------------------------------------------------
-    // Szybkie szablony, wygląd rozmowy i eksport (v0.13.0)
-    // ------------------------------------------------------------------
-
-    /** Buduje pasek chipów szybkich szablonów nad polem pisania. */
-    private void buildTemplatesBar() {
-        if (templatesBar == null || templatesScroll == null) return;
-        templatesBar.removeAllViews();
-        boolean show = Prefs.getBool(this, Prefs.QUICK_TEMPLATES_SHOW, true);
-        java.util.List<String> templates = Prefs.quickTemplates(this);
-        templatesScroll.setVisibility(show && !templates.isEmpty()
-                ? View.VISIBLE : View.GONE);
-        if (!show) return;
-        // Chip zawija długi tekst na kilka linii (v0.15.0), zamiast
-        // rozciągać się w jedną linię poza ekran: maksymalna szerokość
-        // to 3/4 ekranu (min. 140 dp, maks. 260 dp), bez ucinania.
-        int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        int chipMaxWidth = Math.max(Util.dp(this, 140),
-                Math.min(Util.dp(this, 260), screenWidth * 3 / 4));
-        for (String template : templates) {
-            final String tpl = template;
-            TextView chip = new TextView(this);
-            chip.setText(tpl);
-            chip.setTextSize(14.5f);
-            chip.setTextColor(Ui.accentTextFor(this, convColor));
-            chip.setGravity(Gravity.CENTER);
-            chip.setSingleLine(false);
-            chip.setMaxLines(Integer.MAX_VALUE);
-            chip.setEllipsize(null);
-            chip.setMaxWidth(chipMaxWidth);
-            chip.setMinWidth(Util.dp(this, 48));
-            chip.setMinHeight(Util.dp(this, 48));
-            chip.setPadding(Util.dp(this, 12), Util.dp(this, 6),
-                    Util.dp(this, 12), Util.dp(this, 6));
-            chip.setBackground(Ui.ripple(this, Ui.surfaceVariant(this), 24));
-            chip.setContentDescription("Wstaw szablon: " + tpl);
-            chip.setClickable(true);
-            chip.setFocusable(true);
-            chip.setOnClickListener(v -> insertTemplate(tpl));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = Util.dp(this, 6);
-            templatesBar.addView(chip, lp);
-        }
-        Ui.applyFont(this, templatesBar);
-    }
-
-    /** Wstawia szablon w miejscu kursora pola pisania. */
-    private void insertTemplate(String template) {
-        if (input == null) return;
-        String existing = input.getText().toString();
-        int cursor = input.getSelectionStart();
-        if (cursor < 0) cursor = existing.length();
-        Object[] result = QuickTemplates.insertAt(existing, template, cursor);
-        input.setText((String) result[0]);
-        int newCursor = Math.min((Integer) result[1], input.getText().length());
-        input.setSelection(newCursor);
-        input.requestFocus();
-    }
-
-    /**
-     * Stosuje kolor i tło bieżącej rozmowy: pasek górny, dymki
-     * wychodzące (przy rerender), przycisk wysyłki, akcenty i tło
-     * (wzór per rozmowa wygrywa z globalnym zdjęciem/wzorem).
-     */
-    private void applyConversationAppearance(boolean rerender) {
-        ThreadAppearanceLogic.Appearance appearance =
-                ThreadAppearance.forAddress(this, address);
-        convColor = appearance.color;
-        int topBar = Ui.topBarFor(this, convColor);
-        int onTopBar = Ui.accentTextFor(this, convColor);
-        if (headerView != null) headerView.setBackgroundColor(topBar);
-        if (tabsScroll != null) tabsScroll.setBackgroundColor(topBar);
-        if (backView != null) backView.setTextColor(onTopBar);
-        if (searchIconView != null) searchIconView.setTextColor(onTopBar);
-        if (menuIconView != null) menuIconView.setTextColor(onTopBar);
-        if (titleView != null) titleView.setTextColor(onTopBar);
-        if (subView != null) subView.setTextColor(onTopBar);
-        if (sendButton != null) {
-            int accent = Ui.accentFor(this, convColor);
-            sendButton.setBackground(Ui.ripple(this, accent, 25));
-            sendButton.setTextColor(Palette.onAccent(accent));
-        }
-        if (scrollDownButton != null) {
-            scrollDownButton.setBackground(Ui.ripple(this, topBar, 24));
-            scrollDownButton.setTextColor(onTopBar);
-        }
-        if (newMessagesButton != null) {
-            newMessagesButton.setBackground(Ui.ripple(this, topBar, 24));
-            newMessagesButton.setTextColor(onTopBar);
-        }
-        if (chatBgView != null) {
-            int globalPattern = Prefs.getInt(this, Prefs.CHAT_BG_PATTERN,
-                    ThreadAppearanceLogic.BG_NONE);
-            ThreadAppearanceLogic.Resolution resolution =
-                    ThreadAppearanceLogic.resolve(appearance, globalPattern,
-                            ChatBackground.hasPhoto(this),
-                            ChatBackground.hasThreadPhoto(this, address));
-            int pattern = resolution.pattern;
-            boolean usePhoto = resolution.source
-                    != ThreadAppearanceLogic.SOURCE_PATTERN;
-            int dim = Prefs.getInt(this, Prefs.CHAT_BG_DIM, 55);
-            if (usePhoto) {
-                android.graphics.Bitmap bmp = resolution.source
-                        == ThreadAppearanceLogic.SOURCE_THREAD_PHOTO
-                        ? ChatBackground.threadPhotoBitmap(this, address)
-                        : ChatBackground.photoBitmap(this);
-                if (bmp != null) {
-                    chatBgView.configure(pattern, Ui.chatBg(this),
-                            Ui.accentFor(this, convColor), bmp, dim);
-                } else {
-                    // Dekodowanie zdjęcia w tle, potem odświeżenie tła.
-                    chatBgView.configure(pattern, Ui.chatBg(this),
-                            Ui.accentFor(this, convColor), null, dim);
-                    final String addr = address;
-                    new Thread(() -> {
-                        if (resolution.source
-                                == ThreadAppearanceLogic.SOURCE_THREAD_PHOTO) {
-                            ChatBackground.threadPhotoBitmap(this, addr);
-                        } else {
-                            ChatBackground.photoBitmap(this);
-                        }
-                        runOnUiThread(() -> {
-                            if (addr.equals(address)) {
-                                applyConversationAppearance(false);
-                            }
-                        });
-                    }).start();
-                }
-            } else {
-                chatBgView.configure(pattern, Ui.chatBg(this),
-                        Ui.accentFor(this, convColor), null, dim);
-            }
-        }
-        buildTemplatesBar();
-        if (rerender && !currentMsgs.isEmpty()) {
-            lastRenderSignature = "";
-            render(currentMsgs, threadId);
-        }
-    }
-
-    /** Menu eksportu rozmowy: TXT albo PDF, miejsce wybiera użytkownik. */
-    private void showExportMenu() {
-        if (threadId <= 0) {
-            Toast.makeText(this,
-                    "Ta rozmowa nie ma jeszcze wiadomości do eksportu.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        Ui.dialog(this)
-                .setTitle("Eksportuj rozmowę")
-                .setMessage("Plik z datami i kierunkami wiadomości "
-                        + "(Ja / Rozmówca); w PDF zdjęcia MMS są osadzane, "
-                        + "pozostałe załączniki opisane tekstowo. "
-                        + "Wybierzesz miejsce zapisu. Plik zawiera "
-                        + "treść rozmowy — przechowuj go bezpiecznie.")
-                .setItems(new String[]{"Plik tekstowy (TXT)", "Dokument PDF"},
-                        (d, which) -> startExport(which == 1))
-                .setNegativeButton("Anuluj", null)
-                .show();
-    }
-
-    private void startExport(boolean pdf) {
-        String title = titleView == null ? address
-                : titleView.getText().toString();
-        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType(pdf ? "application/pdf" : "text/plain");
-        i.putExtra(Intent.EXTRA_TITLE, ConversationExport.fileName(
-                title, pdf ? "pdf" : "txt", System.currentTimeMillis()));
-        try {
-            startActivityForResult(i, pdf ? REQ_EXPORT_PDF : REQ_EXPORT_TXT);
-        } catch (Exception e) {
-            Toast.makeText(this, "Nie udało się otworzyć wyboru miejsca zapisu.",
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
-    /** Zapisuje eksport do wybranego pliku w tle. */
-    private void exportConversationTo(final Uri uri, final boolean pdf) {
-        final long tid = threadId;
-        final String addr = address;
-        final String title = titleView == null ? addr
-                : titleView.getText().toString();
-        Toast.makeText(this, "Eksportowanie rozmowy…", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            String message;
-            try {
-                java.util.List<ConversationExport.Entry> entries =
-                        ExportConversation.loadEntries(this, tid);
-                try (java.io.OutputStream out =
-                             getContentResolver().openOutputStream(uri, "wt")) {
-                    if (out == null) throw new Exception("brak strumienia zapisu");
-                    if (pdf) {
-                        ExportConversation.writePdf(this, out, title, addr, entries,
-                                System.currentTimeMillis());
-                    } else {
-                        ExportConversation.writeTxt(out, title, addr, entries,
-                                System.currentTimeMillis());
-                    }
-                }
-                message = "Wyeksportowano rozmowę (" + entries.size()
-                        + " wiadomości) do pliku " + (pdf ? "PDF." : "TXT.");
-            } catch (Exception e) {
-                message = "Nie udało się wyeksportować rozmowy: "
-                        + e.getMessage();
-            }
-            final String msg = message;
-            runOnUiThread(() -> Toast.makeText(this, msg,
-                    Toast.LENGTH_LONG).show());
-        }).start();
-    }
-
-    /** Menu długiego przytrzymania przycisku wysyłki. */
-    private void showScheduleMenu() {
-        String[] items = {
-                "Wyślij teraz",
-                "🕐 Zaplanuj wysyłkę…",
-                "Zaplanowane wiadomości",
-        };
-        Ui.dialog(this)
-                .setTitle("Wysyłka wiadomości")
-                .setItems(items, (d, which) -> {
-                    if (which == 0) sendCurrent();
-                    else if (which == 1) scheduleCurrentMessage();
-                    else startActivity(new Intent(this, ScheduledActivity.class));
-                })
-                .show();
-    }
-
-    /**
-     * Planuje bieżącą treść pola pisania jako SMS na wybraną datę i godzinę.
-     * MMS z załącznikiem nie jest planowany (komunikat z opcją wysyłki teraz).
-     */
-    private void scheduleCurrentMessage() {
-        final String body = input.getText().toString().trim();
-        if (address.isEmpty()) {
-            Toast.makeText(this, "Brak numeru odbiorcy.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (pendingImage != null || pendingVideo != null) {
-            Ui.dialog(this)
-                    .setTitle("Zaplanować można tylko SMS")
-                    .setMessage("Wiadomości MMS ze zdjęciem lub wideo nie da się "
-                            + "zaplanować. Możesz wysłać załącznik teraz, albo "
-                            + "usunąć go i zaplanować sam tekst jako SMS.")
-                    .setPositiveButton("Wyślij teraz", (d, w) -> sendCurrent())
-                    .setNegativeButton("Anuluj", null)
-                    .show();
-            return;
-        }
-        if (body.isEmpty()) {
-            Toast.makeText(this,
-                    "Wpisz treść wiadomości, a potem zaplanuj jej wysyłkę.",
-                    Toast.LENGTH_LONG).show();
-            input.requestFocus();
-            return;
-        }
-        final String addr = address;
-        final String title = titleView == null ? addr
-                : titleView.getText().toString();
-        ScheduledActivity.pickDateTime(this, 0, when -> {
-            String error = ScheduledLogic.validate(
-                    addr, body, when, System.currentTimeMillis());
-            if (error != null) {
-                Toast.makeText(this, error, Toast.LENGTH_LONG).show();
-                return;
-            }
-            ScheduledMessages.add(this, addr, title, body, when);
-            input.setText("");
-            Toast.makeText(this,
-                    "Zaplanowano wysyłkę na " + Util.formatDateTime(when)
-                            + ". Listę znajdziesz w ⋮ → Zaplanowane wiadomości.",
-                    Toast.LENGTH_LONG).show();
-        });
-    }
-
-    private void sendCurrent() {
+    void sendCurrent() {
         stickToBottom = true;
         String body = input.getText().toString().trim();
         if (address.isEmpty()) {
             Toast.makeText(this, "Brak numeru odbiorcy.", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (pendingVideo != null) {
+        if (attachments.pendingVideo != null) {
             confirmSendVideoMms(body);
             return;
         }
-        if (pendingImage != null) {
-            startSend(body, pendingImage, null, null);
+        if (attachments.pendingImage != null) {
+            startSend(body, attachments.pendingImage, null, null);
             return;
         }
-        if (pendingFile != null) {
-            sendGenericFileMms(body, pendingFile, address, pendingQuality);
+        if (attachments.pendingFile != null) {
+            startSend(body, null, null, null, null, attachments.pendingFile);
             return;
         }
         if (body.isEmpty()) return;
@@ -1813,29 +1311,36 @@ public class ConversationActivity extends Activity {
      * Przy opóźnieniu pokazuje pasek „Wysyłanie za N s… Cofnij”;
      * Cofnij przywraca treść i załącznik do pola pisania.
      */
-    private void startSend(final String body, final Uri image, final Uri video,
+    void startSend(final String body, final Uri image, final Uri video,
                            final VideoTranscoder.Info videoInfo) {
         startSend(body, image, video, videoInfo, null);
     }
 
-    private void startSend(final String body, final Uri image, final Uri video,
+    void startSend(final String body, final Uri image, final Uri video,
                            final VideoTranscoder.Info videoInfo,
                            final File voiceFileToSend) {
+        startSend(body, image, video, videoInfo, voiceFileToSend, null);
+    }
+
+    void startSend(final String body, final Uri image, final Uri video,
+                           final VideoTranscoder.Info videoInfo,
+                           final File voiceFileToSend, final Uri genericFile) {
         flushPendingSend(); // poprzednia wiadomość nie może zginąć
         int delaySec = ScheduledLogic.delaySeconds(
                 Prefs.getInt(this, Prefs.SEND_DELAY, 0));
         final String addr = address;
-        final int quality = voiceFileToSend != null ? voiceQuality
-                : pendingQuality;
+        final int quality = voiceFileToSend != null ? media.voiceQuality
+                : attachments.pendingQuality;
         if (delaySec <= 0) {
             doSend(body, image, video, videoInfo, addr, voiceFileToSend,
-                    quality);
+                    quality, genericFile);
             return;
         }
         pendingSendBody = body;
         pendingSendImage = image;
         pendingSendVideo = video;
         pendingSendVideoInfo = videoInfo;
+        pendingSendFile = genericFile;
         pendingSendAddress = addr;
         pendingSendTitle = titleView == null ? addr
                 : titleView.getText().toString();
@@ -1843,11 +1348,12 @@ public class ConversationActivity extends Activity {
         pendingSendQuality = quality;
         // Treść znika z pola pisania (jak po wysyłce), ale Cofnij ją wraca.
         input.setText("");
-        pendingImage = null;
-        pendingVideo = null;
-        pendingVideoInfo = null;
-        pendingImageEstimate = -1;
-        showAttachPreview();
+        attachments.pendingImage = null;
+        attachments.pendingVideo = null;
+        attachments.pendingFile = null;
+        attachments.pendingVideoInfo = null;
+        attachments.pendingImageEstimate = -1;
+        attachments.showAttachPreview();
         pendingSendRunnable = () -> {
             String b = pendingSendBody;
             Uri img = pendingSendImage;
@@ -1855,9 +1361,10 @@ public class ConversationActivity extends Activity {
             VideoTranscoder.Info info = pendingSendVideoInfo;
             String a = pendingSendAddress;
             File voice = pendingSendVoiceFile;
+            Uri file = pendingSendFile;
             int q = pendingSendQuality;
             clearPendingSend();
-            doSend(b, img, vid, info, a, voice, q);
+            doSend(b, img, vid, info, a, voice, q, file);
         };
         pendingSendDeadline = System.currentTimeMillis() + delaySec * 1000L;
         if (sendBar != null) {
@@ -1876,6 +1383,7 @@ public class ConversationActivity extends Activity {
         pendingSendImage = null;
         pendingSendVideo = null;
         pendingSendVideoInfo = null;
+        pendingSendFile = null;
         pendingSendAddress = "";
         pendingSendTitle = "";
         pendingSendVoiceFile = null;
@@ -1894,20 +1402,22 @@ public class ConversationActivity extends Activity {
         String addr = pendingSendAddress;
         String title = pendingSendTitle;
         File voice = pendingSendVoiceFile;
+        Uri file = pendingSendFile;
         int quality = pendingSendQuality;
         clearPendingSend();
         if (addr.equals(address)) {
             input.setText(body);
             input.setSelection(input.getText().length());
-            pendingImage = image;
-            pendingVideo = video;
-            pendingVideoInfo = info;
-            pendingQuality = quality;
-            if (image != null) estimatePendingImage();
-            showAttachPreview();
+            attachments.pendingImage = image;
+            attachments.pendingVideo = video;
+            attachments.pendingFile = file;
+            attachments.pendingVideoInfo = info;
+            attachments.pendingQuality = quality;
+            if (image != null) attachments.estimatePendingImage();
+            attachments.showAttachPreview();
             if (voice != null) {
-                voiceFile = voice;
-                showVoicePreview();
+                media.voiceFile = voice;
+                media.showVoicePreview();
             }
             input.requestFocus();
             Toast.makeText(this, "Cofnięto wysyłkę.", Toast.LENGTH_SHORT).show();
@@ -1922,7 +1432,7 @@ public class ConversationActivity extends Activity {
             }
             Toast.makeText(this,
                     "Cofnięto wysyłkę. Szkic wrócił do karty „" + title + "”"
-                            + (image != null || video != null || voice != null
+                            + (image != null || video != null || voice != null || file != null
                                     ? " (załącznik trzeba dodać jeszcze raz)." : "."),
                     Toast.LENGTH_LONG).show();
         }
@@ -1940,7 +1450,7 @@ public class ConversationActivity extends Activity {
     }
 
     /** Czyści pole pisania tylko, gdy nadal jest w nim wysłana treść. */
-    private void clearInputIfMatches(String body) {
+    void clearInputIfMatches(String body) {
         if (input != null && input.getText().toString().trim().equals(body)) {
             input.setText("");
         }
@@ -1949,9 +1459,13 @@ public class ConversationActivity extends Activity {
     /** Właściwa wysyłka SMS / MMS ze zdjęciem / MMS z wideo. */
     private void doSend(String body, Uri image, Uri video,
                         VideoTranscoder.Info videoInfo, String addr,
-                        File voiceFileToSend, int quality) {
+                        File voiceFileToSend, int quality, Uri genericFile) {
+        if (genericFile != null) {
+            sendGenericFileMms(body, genericFile, addr, quality);
+            return;
+        }
         if (voiceFileToSend != null) {
-            sendVoiceMmsNow(body, voiceFileToSend, addr, quality);
+            media.sendVoiceMmsNow(body, voiceFileToSend, addr, quality);
             return;
         }
         if (video != null) {
@@ -1964,6 +1478,9 @@ public class ConversationActivity extends Activity {
         }
         try {
             Util.sendSms(this, addr, body);
+            // Odpowiedź z otwartej rozmowy oznacza ją jako przeczytaną
+            // (przy włączonym ustawieniu oznaczania po otwarciu).
+            markRead(threadId);
             clearInputIfMatches(body);
             if (!Util.isDefaultSmsApp(this)) {
                 Toast.makeText(this,
@@ -1971,7 +1488,7 @@ public class ConversationActivity extends Activity {
                         Toast.LENGTH_LONG).show();
             }
             // Krótka pauza, żeby provider zdążył zapisać wiadomość.
-            if (messagesBox != null) messagesBox.postDelayed(this::loadMessages, 600);
+            if (scroll != null) scroll.postDelayed(this::loadMessages, 600);
         } catch (Exception e) {
             Toast.makeText(this, "Nie udało się wysłać: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
@@ -1985,13 +1502,13 @@ public class ConversationActivity extends Activity {
                 MmsManager.sendGenericAttachmentMms(this, addr, body, file,
                         null, null, quality);
                 runOnUiThread(() -> {
-                    if (file.equals(pendingFile)) {
-                        pendingFile = null;
-                        showAttachPreview();
+                    if (file.equals(attachments.pendingFile)) {
+                        attachments.pendingFile = null;
+                        attachments.showAttachPreview();
                     }
                     clearInputIfMatches(body);
-                    if (messagesBox != null) {
-                        messagesBox.postDelayed(this::loadMessages, 800);
+                    if (scroll != null) {
+                        scroll.postDelayed(this::loadMessages, 800);
                     }
                 });
             } catch (Exception e) {
@@ -2003,7 +1520,7 @@ public class ConversationActivity extends Activity {
     }
 
     /** MMS grupowy: adresaci po przecinku, treść z pola pisania. */
-    private void showGroupMmsDialog() {
+    void showGroupMmsDialog() {
         android.widget.EditText edit = new android.widget.EditText(this);
         edit.setHint("Numery po przecinku, np. 512345678, 600700800");
         edit.setText(address);
@@ -2043,8 +1560,8 @@ public class ConversationActivity extends Activity {
                                     new java.util.ArrayList<>());
                             runOnUiThread(() -> {
                                 clearInputIfMatches(body);
-                                if (messagesBox != null) {
-                                    messagesBox.postDelayed(
+                                if (scroll != null) {
+                                    scroll.postDelayed(
                                             this::loadMessages, 800);
                                 }
                             });
@@ -2067,13 +1584,13 @@ public class ConversationActivity extends Activity {
             try {
                 MmsManager.sendImageMms(this, addr, body, image, quality);
                 runOnUiThread(() -> {
-                    if (image.equals(pendingImage)) {
-                        pendingImage = null;
-                        showAttachPreview();
+                    if (image.equals(attachments.pendingImage)) {
+                        attachments.pendingImage = null;
+                        attachments.showAttachPreview();
                     }
                     clearInputIfMatches(body);
-                    if (messagesBox != null) {
-                        messagesBox.postDelayed(this::loadMessages, 800);
+                    if (scroll != null) {
+                        scroll.postDelayed(this::loadMessages, 800);
                     }
                 });
             } catch (Exception e) {
@@ -2113,14 +1630,14 @@ public class ConversationActivity extends Activity {
      * i rozmiarze (limit MMS ok. 300 KB), dopiero potem kompresujemy.
      */
     private void confirmSendVideoMms(final String body) {
-        if (pendingVideoInfo == null) {
+        if (attachments.pendingVideoInfo == null) {
             Toast.makeText(this,
                     "Chwila — jeszcze sprawdzam rozmiar i jakość wideo.",
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        final Uri video = pendingVideo;
-        final VideoTranscoder.Info info = pendingVideoInfo;
+        final Uri video = attachments.pendingVideo;
+        final VideoTranscoder.Info info = attachments.pendingVideoInfo;
         Ui.dialog(this)
                 .setTitle("Wysłać wideo MMS?")
                 .setMessage(info.message
@@ -2149,16 +1666,16 @@ public class ConversationActivity extends Activity {
                         Toast.LENGTH_SHORT).show());
                 MmsManager.sendVideoFileMms(this, addr, body, prepared.file, quality, video);
                 runOnUiThread(() -> {
-                    if (video.equals(pendingVideo)) {
-                        clearAttachment();
-                    } else if (cameraVideoFile != null
-                            && video.equals(Uri.fromFile(cameraVideoFile))) {
-                        cameraVideoFile.delete();
-                        cameraVideoFile = null;
+                    if (video.equals(attachments.pendingVideo)) {
+                        attachments.clearAttachment();
+                    } else if (attachments.cameraVideoFile != null
+                            && video.equals(Uri.fromFile(attachments.cameraVideoFile))) {
+                        attachments.cameraVideoFile.delete();
+                        attachments.cameraVideoFile = null;
                     }
                     clearInputIfMatches(body);
-                    if (messagesBox != null) {
-                        messagesBox.postDelayed(this::loadMessages, 800);
+                    if (scroll != null) {
+                        scroll.postDelayed(this::loadMessages, 800);
                     }
                 });
             } catch (Exception e) {
@@ -2192,32 +1709,57 @@ public class ConversationActivity extends Activity {
         }).start();
     }
 
-    private void markRead() { markRead(threadId); }
+    /** Pasek ręcznego oznaczania: widoczny tylko przy wyłączonym automacie. */
+    private void updateMarkReadBar() {
+        if (markReadBar == null) return;
+        boolean show = !Prefs.getBool(this, Prefs.MARK_READ, true)
+                && unreadIncomingCount > 0;
+        markReadBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show && markReadLabel != null) {
+            markReadLabel.setText(getString(
+                    R.string.conv_unread_mark_read, unreadIncomingCount));
+        }
+    }
 
+    /** Ręczne oznaczenie przeczytanych (niezależne od przełącznika automatu). */
+    void markReadManually() {
+        final long tid = threadId;
+        if (tid <= 0) return;
+        final String addr = address;
+        unreadIncomingCount = 0;
+        updateMarkReadBar();
+        new Thread(() -> {
+            Util.markThreadRead(this, tid, addr);
+            loadHandler.postDelayed(() -> {
+                refreshUnreadBadges();
+                loadMessages();
+            }, 300);
+        }).start();
+        Toast.makeText(this, "Oznaczono jako przeczytane.",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * Oznacza rozmowę jako przeczytaną wspólną funkcją Util
+     * (SMS+MMS, INBOX, read+seen, kasowanie powiadomienia, badge).
+     * Respektuje przełącznik „Oznaczaj jako przeczytane po otwarciu”.
+     */
     private void markRead(final long tid) {
         if (tid <= 0) return;
+        if (!Prefs.getBool(this, Prefs.MARK_READ, true)) return;
+        final String addr = tid == threadId ? address : "";
         new Thread(() -> {
-            try {
-                ContentValues v = new ContentValues();
-                v.put("read", 1);
-                v.put("seen", 1);
-                getContentResolver().update(Telephony.Sms.CONTENT_URI, v,
-                        Telephony.Sms.THREAD_ID + "=? AND " + Telephony.Sms.READ + "=0",
-                        new String[]{String.valueOf(tid)});
-            } catch (Exception ignored) {}
-            try {
-                ContentValues v = new ContentValues();
-                v.put("read", 1);
-                v.put("seen", 1);
-                getContentResolver().update(Telephony.Mms.CONTENT_URI, v,
-                        Telephony.Mms.THREAD_ID + "=? AND " + Telephony.Mms.READ + "=0",
-                        new String[]{String.valueOf(tid)});
-            } catch (Exception ignored) {}
-            UnreadBadge.refreshAsync(this);
+            Util.markThreadRead(this, tid, addr);
+            loadHandler.postDelayed(this::refreshUnreadBadges, 300);
         }).start();
     }
 
-    private void loadMessages() {
+    void loadMessages() {
+        if (loadInFlight) {
+            loadPending = true;
+            return;
+        }
+        loadInFlight = true;
         final long tid = threadId;
         new Thread(() -> {
             List<Msg> msgs = new ArrayList<>();
@@ -2225,20 +1767,50 @@ public class ConversationActivity extends Activity {
                 loadSms(msgs, tid);
                 loadMms(msgs, tid);
             }
-            Collections.sort(msgs, (a, b) -> Long.compare(a.date, b.date));
+            Collections.sort(msgs, (a, b) -> {
+                int byDate = Long.compare(a.date, b.date);
+                if (byDate != 0) return byDate;
+                int byType = Boolean.compare(a.isMms, b.isMms);
+                return byType != 0 ? byType : Long.compare(a.id, b.id);
+            });
             runOnUiThread(() -> {
-                if (tid != threadId) return;
+                loadInFlight = false;
+                if (tid != threadId) {
+                    // Przełączono kartę w trakcie: załaduj bieżącą.
+                    loadPending = false;
+                    loadMessages();
+                    return;
+                }
                 applyPendingFocus(msgs);
-                if (captureSeparatorForThread == tid) {
+                // Separator „Nowe wiadomości” przechwytujemy raz przy
+                // wejściu, PRZED oznaczeniem — ale oznaczenie nie
+                // zależy od separatora: każde załadowanie widocznej
+                // rozmowy (też wiadomość, która doszła przy otwartej
+                // rozmowie, i powrót przez onResume) oznacza ją jako
+                // przeczytaną. Wcześniej warunek separatora zostawiał
+                // takie wiadomości jako nieprzeczytane.
+                boolean entering = captureSeparatorForThread == tid;
+                if (entering) {
                     captureSeparatorForThread = Long.MIN_VALUE;
                     captureSeparator(tid, msgs);
-                    render(msgs, tid);
-                    if (Prefs.getBool(this, Prefs.MARK_READ, true)) {
-                        markRead(tid);
-                        loadHandler.postDelayed(this::refreshUnreadBadges, 700);
-                    }
-                } else {
-                    render(msgs, tid);
+                }
+                render(msgs, tid);
+                // Oznaczamy przy wejściu oraz gdy są nieprzeczytane
+                // przychodzące — bez tego update providera budziłby
+                // observer w kółko (oznaczenie -> odświeżenie -> …).
+                int unread = 0;
+                for (Msg m : msgs) {
+                    if (m.incoming && !m.read) unread++;
+                }
+                boolean hasUnreadIncoming = unread > 0;
+                unreadIncomingCount = unread;
+                updateMarkReadBar();
+                if (resumed && (entering || hasUnreadIncoming)) {
+                    markRead(tid);
+                }
+                if (loadPending) {
+                    loadPending = false;
+                    loadMessages();
                 }
             });
         }).start();
@@ -2262,7 +1834,7 @@ public class ConversationActivity extends Activity {
         pendingFocusMsgId = -1;
         if (index < 0) {
             Toast.makeText(this,
-                    "Nie znaleziono tej wiadomości (mogła zostać usunięta).",
+                    getString(R.string.conv_message_not_found),
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -2272,18 +1844,18 @@ public class ConversationActivity extends Activity {
         windowInitialized = true;
         stickToBottom = false;
         userScrolled = true;
-        searchQuery = pendingFocusQuery;
-        focusHighlight = !searchQuery.trim().isEmpty();
+        search.searchQuery = pendingFocusQuery;
+        focusHighlight = !search.searchQuery.trim().isEmpty();
         currentMsgs = msgs;
-        recomputeHits(false);
+        search.recomputeHits(false);
         // Aktywne trafienie = pierwsze w wskazanej wiadomości.
-        for (int i = 0; i < searchHits.size(); i++) {
-            if (searchHits.get(i).msgIndex == index) {
-                activeHit = i;
+        for (int i = 0; i < search.searchHits.size(); i++) {
+            if (search.searchHits.get(i).msgIndex == index) {
+                search.activeHit = i;
                 break;
             }
         }
-        searchJumpPending = true;
+        search.searchJumpPending = true;
         pendingFocusQuery = "";
         // Podświetlenie znika przy przełączeniu karty albo klawiszu wstecz.
     }
@@ -2312,19 +1884,21 @@ public class ConversationActivity extends Activity {
     /** Doczytuje partię starszych wiadomości, zachowując pozycję widoku. */
     private void expandOlder() {
         if (!Pagination.hasOlder(windowStart)) return;
-        int oldHeight = messagesBox.getHeight();
-        int oldY = scroll.getScrollY();
+        int[] anchor = captureAnchor();
+        int oldCount = rows.size();
         int[] window = Pagination.expandOlder(
                 windowStart, windowEnd, currentMsgs.size());
         windowStart = window[0];
         windowEnd = window[1];
         lastExpandAt = System.currentTimeMillis();
+        suppressRenderScroll = true;
         render(currentMsgs, threadId);
         // Po dołożeniu starszych dymków na górze widok zostaje przy
-        // tej samej wiadomości (przesunięcie o przyrost wysokości).
+        // tej samej wiadomości (kotwica przesunięta o liczbę
+        // dołożonych wierszy: dymki + separatory dni).
+        int shift = rows.size() - oldCount;
         scroll.post(() -> {
-            int delta = messagesBox.getHeight() - oldHeight;
-            scroll.scrollTo(0, Math.max(0, oldY + delta));
+            restoreAnchor(anchor[0] + shift, anchor[1]);
             updateScrollDownButton();
             updateNewMessagesButton();
         });
@@ -2333,15 +1907,16 @@ public class ConversationActivity extends Activity {
     /** Doczytuje partię nowszych wiadomości (po skoku do starej). */
     private void expandNewer() {
         if (!Pagination.hasNewer(windowEnd, currentMsgs.size())) return;
-        int oldY = scroll.getScrollY();
+        int[] anchor = captureAnchor();
         int[] window = Pagination.expandNewer(
                 windowStart, windowEnd, currentMsgs.size());
         windowStart = window[0];
         windowEnd = window[1];
         lastExpandAt = System.currentTimeMillis();
+        suppressRenderScroll = true;
         render(currentMsgs, threadId);
         scroll.post(() -> {
-            scroll.scrollTo(0, oldY);
+            restoreAnchor(anchor[0], anchor[1]);
             updateScrollDownButton();
             updateNewMessagesButton();
         });
@@ -2352,35 +1927,65 @@ public class ConversationActivity extends Activity {
      * Tylko po geście użytkownika (nie przy starcie na dole rozmowy)
      * i z krótką przerwą między partiami, żeby nie szarpało widokiem.
      */
-    private void maybeExpandWindow(int scrollY) {
-        if (!userScrolled || !windowInitialized || currentMsgs.isEmpty()) return;
-        if (System.currentTimeMillis() - lastExpandAt < 350) return;
-        if (scrollY < Util.dp(this, 180) && Pagination.hasOlder(windowStart)) {
+    private void maybeExpandWindow() {
+        if (!userScrolled || !windowInitialized || currentMsgs.isEmpty()
+                || layoutManager == null) return;
+        if (System.currentTimeMillis() - lastExpandAt < 350) {
+            // Szybki fling: sprawdź jeszcze raz po przerwie, inaczej
+            // widok mógł zostać na przycisku „starsze”.
+            scroll.postDelayed(this::maybeExpandWindow, 360);
+            return;
+        }
+        int first = layoutManager.findFirstVisibleItemPosition();
+        int last = layoutManager.findLastVisibleItemPosition();
+        if (first >= 0 && first <= 1 && Pagination.hasOlder(windowStart)) {
             expandOlder();
             return;
         }
-        int content = messagesBox.getHeight();
-        int view = scroll.getHeight();
-        if (Pagination.hasNewer(windowEnd, currentMsgs.size())
-                && scrollY + view > content - Util.dp(this, 180)) {
+        if (last >= rows.size() - 2
+                && Pagination.hasNewer(windowEnd, currentMsgs.size())) {
             expandNewer();
         }
     }
 
-    /** Czy widok jest dokładnie na dole (tolerancja 2 dp na zaokrąglenia). */
-    private boolean isExactlyAtBottom() {
-        if (scroll == null || messagesBox == null) return true;
-        int content = messagesBox.getHeight();
-        int view = scroll.getHeight() - scroll.getPaddingTop()
-                - scroll.getPaddingBottom();
-        return scroll.getScrollY() + view >= content - Util.dp(this, 2);
+    /** Kotwica widoku: {pozycja pierwszego widocznego wiersza, przesunięcie}. */
+    int[] captureAnchor() {
+        if (layoutManager == null || scroll == null) return new int[]{-1, 0};
+        int pos = layoutManager.findFirstVisibleItemPosition();
+        if (pos < 0) return new int[]{-1, 0};
+        View child = layoutManager.findViewByPosition(pos);
+        int offset = child == null ? 0 : child.getTop() - scroll.getPaddingTop();
+        return new int[]{pos, offset};
     }
 
-    private void updateScrollDownButton() {
-        if (scrollDownButton == null) return;
+    /** Przywraca kotwicę widoku (pozycja + przesunięcie od góry listy). */
+    void restoreAnchor(int pos, int offset) {
+        if (layoutManager == null || rows.isEmpty()) return;
+        int clamped = Math.max(0, Math.min(pos, rows.size() - 1));
+        layoutManager.scrollToPositionWithOffset(clamped, offset);
+    }
+
+    /** Indeks pierwszej widocznej wiadomości (dla wyszukiwarki) albo koniec. */
+    int firstVisibleMsgIndex() {
+        if (layoutManager == null) return currentMsgs.size();
+        int first = layoutManager.findFirstVisibleItemPosition();
+        for (int i = Math.max(0, first); i < rows.size(); i++) {
+            if (rows.get(i).type == Row.MSG) return rows.get(i).msgIndex;
+        }
+        return currentMsgs.size();
+    }
+
+    /** Czy widok jest dokładnie na dole (nie da się przewinąć dalej). */
+    boolean isExactlyAtBottom() {
+        if (scroll == null || rows.isEmpty()) return true;
+        return !scroll.canScrollVertically(1);
+    }
+
+    void updateScrollDownButton() {
+        if (scrollDownButton == null || scroll == null) return;
         boolean show = Pagination.hasNewer(windowEnd, currentMsgs.size())
                 || (!isExactlyAtBottom()
-                        && messagesBox.getHeight()
+                        && scroll.computeVerticalScrollRange()
                                 > scroll.getHeight() + Util.dp(this, 200));
         scrollDownButton.setVisibility(show ? View.VISIBLE : View.GONE);
     }
@@ -2391,7 +1996,7 @@ public class ConversationActivity extends Activity {
      * nic nie robią — koniec z wymuszaniem przewijania.
      */
     private void jumpToBottom() {
-        if (scroll == null || messagesBox == null || jumpScheduled) return;
+        if (scroll == null || jumpScheduled) return;
         // Po skoku do starej wiadomości okno może nie sięgać końca —
         // przycisk ↓ wraca do najnowszej partii rozmowy.
         if (windowInitialized
@@ -2405,8 +2010,10 @@ public class ConversationActivity extends Activity {
         jumpScheduled = true;
         scroll.post(() -> {
             jumpScheduled = false;
-            int y = Math.max(0, messagesBox.getHeight() - scroll.getHeight());
-            if (scroll.getScrollY() != y) scroll.scrollTo(0, y);
+            if (!rows.isEmpty()) {
+                // LinearLayoutManager dociska ostatni wiersz do dołu.
+                scroll.scrollToPosition(rows.size() - 1);
+            }
             stickToBottom = true;
             updateScrollDownButton();
         });
@@ -2428,9 +2035,12 @@ public class ConversationActivity extends Activity {
                         m.text = c.getString(1) == null ? "" : c.getString(1);
                         m.date = c.getLong(2);
                         int type = c.getInt(3);
+                        m.incoming = type == Telephony.Sms.MESSAGE_TYPE_INBOX;
                         m.outgoing = type == Telephony.Sms.MESSAGE_TYPE_SENT
                                 || type == Telephony.Sms.MESSAGE_TYPE_OUTBOX
-                                || type == Telephony.Sms.MESSAGE_TYPE_QUEUED;
+                                || type == Telephony.Sms.MESSAGE_TYPE_QUEUED
+                                || type == Telephony.Sms.MESSAGE_TYPE_FAILED
+                                || type == Telephony.Sms.MESSAGE_TYPE_DRAFT;
                         m.read = c.getInt(4) != 0;
                         out.add(m);
                     }
@@ -2440,6 +2050,8 @@ public class ConversationActivity extends Activity {
     }
 
     private void loadMms(List<Msg> out, long tid) {
+        List<Msg> mmsMsgs = new ArrayList<>();
+        Map<Long, StringBuilder> texts = new HashMap<>();
         try {
             Cursor c = getContentResolver().query(Telephony.Mms.CONTENT_URI,
                     new String[]{Telephony.Mms._ID, Telephony.Mms.DATE,
@@ -2457,71 +2069,183 @@ public class ConversationActivity extends Activity {
                         m.isMms = true;
                         m.date = c.getLong(1) * 1000L; // MMS: sekundy
                         int box = c.getInt(2);
+                        m.incoming = box == Telephony.Mms.MESSAGE_BOX_INBOX;
                         m.outgoing = box == Telephony.Mms.MESSAGE_BOX_SENT
                                 || box == Telephony.Mms.MESSAGE_BOX_OUTBOX
-                                || box == Telephony.Mms.MESSAGE_BOX_FAILED;
+                                || box == Telephony.Mms.MESSAGE_BOX_FAILED
+                                || box == 3; // MESSAGE_BOX_DRAFT (brak stałej w SDK)
                         m.read = c.getInt(4) != 0;
                         String subject = c.getString(3);
                         StringBuilder text = new StringBuilder();
                         if (subject != null && !subject.trim().isEmpty()) {
                             text.append(subject.trim());
                         }
-                        loadMmsParts(id, m, text);
-                        m.text = text.toString();
-                        if (m.text.isEmpty() && m.images.isEmpty()
-                                && m.audios.isEmpty() && m.videos.isEmpty()) {
-                            m.text = "(wiadomość MMS)";
-                        }
-                        out.add(m);
+                        texts.put(id, text);
+                        mmsMsgs.add(m);
                     }
                 } finally { c.close(); }
             }
         } catch (Exception ignored) {}
+        // Części MMS hurtem (v0.30.0): wcześniej jedno zapytanie
+        // content://mms/part NA KAŻDĄ wiadomość MMS (N+1) — w długiej
+        // rozmowie ze zdjęciami to setki zapytań przy każdym
+        // odświeżeniu. Teraz partie po 400 id; gdy provider odrzuci
+        // zapytanie zbiorcze, wracamy do pobierania per wiadomość.
+        if (!mmsMsgs.isEmpty()
+                && !loadMmsPartsBatch(mmsMsgs, texts)) {
+            for (Msg m : mmsMsgs) {
+                loadMmsParts(m.id, m, texts.get(m.id));
+            }
+        }
+        for (Msg m : mmsMsgs) {
+            StringBuilder text = texts.get(m.id);
+            m.text = text == null ? "" : text.toString();
+            if (m.text.isEmpty() && m.images.isEmpty()
+                    && m.audios.isEmpty() && m.videos.isEmpty()
+                    && m.files.isEmpty()) {
+                m.text = "(wiadomość MMS)";
+            }
+            out.add(m);
+        }
+    }
+
+    /**
+     * Części wszystkich MMS rozmowy w zapytaniach zbiorczych.
+     * Zwraca false, gdy provider nie obsługuje takiego zapytania
+     * (wywołujący pobiera wtedy per wiadomość jak dotąd).
+     */
+    private boolean loadMmsPartsBatch(List<Msg> mmsMsgs,
+                                      Map<Long, StringBuilder> texts) {
+        Map<Long, Msg> byId = new HashMap<>();
+        for (Msg m : mmsMsgs) byId.put(m.id, m);
+        int applied = 0;
+        final int chunkSize = 400;
+        for (int from = 0; from < mmsMsgs.size(); from += chunkSize) {
+            int to = Math.min(mmsMsgs.size(), from + chunkSize);
+            StringBuilder selection = new StringBuilder("mid IN (");
+            String[] args = new String[to - from];
+            for (int i = from; i < to; i++) {
+                if (i > from) selection.append(',');
+                selection.append('?');
+                args[i - from] = String.valueOf(mmsMsgs.get(i).id);
+            }
+            selection.append(')');
+            Cursor c;
+            try {
+                c = getContentResolver().query(Uri.parse("content://mms/part"),
+                        new String[]{"_id", "mid", "ct", "text", "name"},
+                        selection.toString(), args, "_id ASC");
+            } catch (Exception e) {
+                return false;
+            }
+            if (c == null) return false;
+            try {
+                while (c.moveToNext()) {
+                    long partId = c.getLong(0);
+                    long mid = c.getLong(1);
+                    Msg m = byId.get(mid);
+                    if (m == null) continue;
+                    String ct = c.getString(2) == null ? "" : c.getString(2);
+                    applyMmsPart(m, partId, ct, c.getString(3),
+                            texts.get(mid), c.getString(4));
+                    applied++;
+                }
+            } catch (Exception e) {
+                // Po częściowym zastosowaniu fallback dublowałby
+                // części — wtedy zostaje to, co udało się pobrać.
+                return applied > 0;
+            } finally { c.close(); }
+        }
+        return true;
+    }
+
+    /** Jedna część MMS do wiadomości (wspólne dla trybu zbiorczego i per wiadomość). */
+    private void applyMmsPart(Msg m, long partId, String ct, String partText,
+                              StringBuilder text, String partName) {
+        Uri partUri = Uri.parse("content://mms/part/" + partId);
+        String type = ct == null ? "" : ct.trim().toLowerCase(java.util.Locale.ROOT);
+        if (type.startsWith("video/")) {
+            m.videos.add(partUri);
+        } else if (type.startsWith("audio/")) {
+            m.audios.add(partUri);
+        } else if (type.startsWith("image/")) {
+            m.images.add(partUri);
+            m.imageMimes.add(type);
+        } else if ("text/plain".equals(type)) {
+            if (partText != null && !partText.trim().isEmpty()
+                    && text != null) {
+                if (text.length() > 0) text.append("\n");
+                text.append(partText.trim());
+            }
+        } else if (AttachmentLogic.isGeneric(type)
+                && !"application/smil".equals(type)) {
+            // Załącznik generyczny (v0.32.0): widoczny chip w dymku
+            // zamiast pustego „(wiadomość MMS)”.
+            String mime = type;
+            if ("application/octet-stream".equals(mime) || mime.isEmpty()) {
+                String sniffed = sniffPart(partUri);
+                if (sniffed != null && sniffed.startsWith("video/")) {
+                    m.videos.add(partUri);
+                    return;
+                }
+                if (sniffed != null && sniffed.startsWith("audio/")) {
+                    m.audios.add(partUri);
+                    return;
+                }
+                if (sniffed != null && sniffed.startsWith("image/")) {
+                    m.images.add(partUri);
+                    m.imageMimes.add(sniffed);
+                    return;
+                }
+                mime = sniffed == null ? mime : sniffed;
+            }
+            m.files.add(new FilePart(partUri, mime, partName));
+        } else if ("application/octet-stream".equals(type) || type.isEmpty()) {
+            String sniffed = sniffPart(partUri);
+            if (sniffed != null && sniffed.startsWith("video/")) {
+                m.videos.add(partUri);
+            } else if (sniffed != null && sniffed.startsWith("audio/")) {
+                m.audios.add(partUri);
+            } else if (sniffed != null && sniffed.startsWith("image/")) {
+                m.images.add(partUri);
+                m.imageMimes.add(sniffed);
+            } else if (sniffed != null) {
+                m.files.add(new FilePart(partUri, sniffed, partName));
+            }
+        }
     }
 
     private void loadMmsParts(long mmsId, Msg m, StringBuilder text) {
         try {
             Cursor c = getContentResolver().query(Uri.parse("content://mms/part"),
-                    new String[]{"_id", "ct", "text"},
+                    new String[]{"_id", "ct", "text", "name"},
                     "mid=?", new String[]{String.valueOf(mmsId)}, null);
             if (c != null) {
                 try {
                     while (c.moveToNext()) {
                         long partId = c.getLong(0);
                         String ct = c.getString(1) == null ? "" : c.getString(1);
-                        Uri partUri = Uri.parse("content://mms/part/" + partId);
-                        if (ct.startsWith("video/")) {
-                            m.videos.add(partUri);
-                        } else if (ct.startsWith("audio/")) {
-                            m.audios.add(partUri);
-                        } else if (ct.startsWith("image/")) {
-                            m.images.add(partUri);
-                        } else if ("application/octet-stream".equals(ct)
-                                || ct.isEmpty()) {
-                            // Operator czasem gubi typ — rozpoznaj po sygnaturze.
-                            String sniffed = sniffPart(partUri);
-                            if (sniffed != null && sniffed.startsWith("video/")) {
-                                m.videos.add(partUri);
-                            } else if (sniffed != null && sniffed.startsWith("audio/")) {
-                                m.audios.add(partUri);
-                            } else if (sniffed != null && sniffed.startsWith("image/")) {
-                                m.images.add(partUri);
-                            }
-                        } else if (ct.equals("text/plain")) {
-                            String t = c.getString(2);
-                            if (t != null && !t.trim().isEmpty()) {
-                                if (text.length() > 0) text.append("\n");
-                                text.append(t.trim());
-                            }
-                        }
+                        applyMmsPart(m, partId, ct, c.getString(2), text, c.getString(3));
                     }
                 } finally { c.close(); }
             }
         } catch (Exception ignored) {}
     }
 
+    private static final Map<String, String> SNIFF_CACHE =
+            java.util.Collections.synchronizedMap(new HashMap<>());
+
     /** Rozpoznaje typ części MMS po pierwszych bajtach (zdjęcie/wideo/dźwięk). */
     private String sniffPart(Uri uri) {
+        String key = String.valueOf(uri);
+        if (SNIFF_CACHE.containsKey(key)) return SNIFF_CACHE.get(key);
+        String result = sniffPartUncached(uri);
+        if (SNIFF_CACHE.size() > 2000) SNIFF_CACHE.clear();
+        SNIFF_CACHE.put(key, result);
+        return result;
+    }
+
+    private String sniffPartUncached(Uri uri) {
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) return null;
             byte[] head = new byte[16];
@@ -2535,7 +2259,7 @@ public class ConversationActivity extends Activity {
         }
     }
 
-    private void render(List<Msg> msgs, long tid) {
+    void render(List<Msg> msgs, long tid) {
         // Okno paginacji: start na ostatniej partii; gdy okno sięgało
         // końca, nowa wiadomość dokleja się do okna. Renderujemy tylko
         // okno — pełna lista zostaje dla wyszukiwarki i separatora.
@@ -2551,33 +2275,37 @@ public class ConversationActivity extends Activity {
             windowEnd = window[1];
         }
         currentMsgs = msgs;
-        if (searchOpen || focusHighlight) recomputeHits(false);
+        if (search.searchOpen || focusHighlight) search.recomputeHits(false);
         // Identyczna treść (np. obserwator po oznaczeniu przeczytane):
         // nie buduj listy od nowa — to była jedna z przyczyn zacięć.
         StringBuilder sig = new StringBuilder();
         sig.append(tid).append(':').append(msgs.size());
         long[] sepSig = newSeparatorByThread.get(tid);
         sig.append(":sep=").append(sepSig == null ? 0 : sepSig[0]).append('/').append(sepSig == null ? 0 : sepSig[1]);
-        sig.append(":q=").append(searchOpen || focusHighlight ? searchQuery : "")
-                .append('/').append(activeHit).append('/').append(searchHits.size());
+        sig.append(":q=").append(search.searchOpen || focusHighlight ? search.searchQuery : "")
+                .append('/').append(search.activeHit).append('/').append(search.searchHits.size());
         sig.append(":win=").append(windowStart).append('-').append(windowEnd);
-        sig.append(":color=").append(convColor);
+        sig.append(":color=").append(menus.convColor);
         for (int wi = windowStart; wi < windowEnd && wi < msgs.size(); wi++) {
             Msg m = msgs.get(wi);
             sig.append('|').append(m.isMms ? -m.id : m.id).append(',').append(m.date)
                     .append(',').append(m.text.hashCode())
                     .append(',').append(m.images.size()).append(',').append(m.audios.size())
-                    .append(',').append(m.videos.size());
+                    .append(',').append(m.videos.size())
+                    .append(',').append(m.files.size())
+                    .append(',').append(m.read ? 1 : 0)
+                    .append(',').append(m.outgoing ? 1 : 0)
+                    .append(',').append(m.incoming ? 1 : 0);
             if (m.outgoing && m.id > 0) {
                 sig.append(',').append(DeliveryReceiver.getState(
                         this, m.isMms ? -m.id : m.id));
             }
         }
         if (sig.toString().equals(lastRenderSignature) && tid == renderedThreadId) {
-            if (searchJumpPending && activeHit >= 0
-                    && activeHit < searchHits.size()) {
-                searchJumpPending = false;
-                scrollToMsgRow(searchHits.get(activeHit).msgIndex);
+            if (search.searchJumpPending && search.activeHit >= 0
+                    && search.activeHit < search.searchHits.size()) {
+                search.searchJumpPending = false;
+                scrollToMsgRow(search.searchHits.get(search.activeHit).msgIndex);
             }
             return;
         }
@@ -2585,205 +2313,61 @@ public class ConversationActivity extends Activity {
         boolean forceBottom = tid != renderedThreadId;
         renderedThreadId = tid;
         boolean wasAtBottom = stickToBottom;
-        int savedY = scroll.getScrollY();
-        stopPlayback();
-        stopVideoPlayback();
-        messagesBox.removeAllViews();
-        msgRows.clear();
-        separatorView = null;
+        int[] anchor = captureAnchor();
+        media.stopPlayback();
+        media.stopVideoPlayback();
+        // Budujemy listę wierszy okna paginacji; widoki dymków
+        // tworzy adapter dopiero dla widocznych pozycji.
+        rows.clear();
+        msgItemPositions.clear();
+        separatorItemPos = -1;
         if (msgs.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText("Brak wiadomości w tej rozmowie.");
-            empty.setTextColor(Ui.muted(this));
-            empty.setGravity(Gravity.CENTER);
-            messagesBox.addView(empty);
-            if (forceBottom || wasAtBottom) jumpToBottom();
-            return;
-        }
-        if (Pagination.hasOlder(windowStart)) {
-            int older = Pagination.olderCount(windowStart);
-            messagesBox.addView(pageButton(
-                    "↑ Pokaż starsze wiadomości (" + older + ")",
-                    "Pokaż starsze wiadomości. Poza widokiem jest jeszcze "
-                            + older + " wiadomości.",
-                    this::expandOlder));
-        }
-        String lastDay = "";
-        long[] sepInfo = newSeparatorByThread.get(tid);
-        for (int msgIndex = windowStart; msgIndex < windowEnd; msgIndex++) {
-            Msg m = msgs.get(msgIndex);
-            String day = Util.formatDayLabel(m.date);
-            if (!day.equals(lastDay)) {
-                lastDay = day;
-                TextView sep = new TextView(this);
-                sep.setText(day);
-                sep.setTextSize(12);
-                sep.setTextColor(Ui.muted(this));
-                sep.setGravity(Gravity.CENTER);
-                sep.setBackground(Ui.rounded(this, Ui.surfaceVariant(this), 16));
-                sep.setPadding(Util.dp(this, 10), Util.dp(this, 2),
-                        Util.dp(this, 10), Util.dp(this, 2));
-                LinearLayout sepRow = new LinearLayout(this);
-                sepRow.setGravity(Gravity.CENTER);
-                sepRow.setPadding(0, Util.dp(this, 8), 0, Util.dp(this, 4));
-                sepRow.addView(sep);
-                messagesBox.addView(sepRow);
+            rows.add(new Row(Row.EMPTY, -1, "", 0, -9000000004L));
+        } else {
+            if (Pagination.hasOlder(windowStart)) {
+                rows.add(new Row(Row.PAGE_OLDER, -1, "",
+                        Pagination.olderCount(windowStart), -9000000001L));
             }
-            if (sepInfo != null && (m.isMms ? -m.id : m.id) == sepInfo[0]) {
-                separatorView = newMessagesSeparator((int) sepInfo[1]);
-                messagesBox.addView(separatorView);
-            }
-
-            LinearLayout bubble = new LinearLayout(this);
-            bubble.setOrientation(LinearLayout.VERTICAL);
-            bubble.setPadding(Util.dp(this, 11), Util.dp(this, 7),
-                    Util.dp(this, 9), Util.dp(this, 4));
-            // Dymki prostokątne z ostrymi rogami (v0.14.2).
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.RECTANGLE);
-            bg.setColor(m.outgoing ? Ui.bubbleOutFor(this, convColor) : Ui.bubbleIn(this));
-            bg.setCornerRadius(0);
-            bubble.setBackground(bg);
-            bubble.setElevation(Util.dp(this, 1));
-            final Msg msgRef = m;
-            bubble.setOnLongClickListener(v -> {
-                showMessageMenu(msgRef);
-                return true;
-            });
-
-            boolean shownImage = false;
-            for (Uri img : m.images) {
-                Bitmap bmp = decodeSampled(img, Util.dp(this, 260));
-                if (bmp == null) continue;
-                shownImage = true;
-                ImageView iv = new ImageView(this);
-                iv.setAdjustViewBounds(true);
-                iv.setMaxWidth(Util.dp(this, 260));
-                iv.setImageBitmap(bmp);
-                // Stały rozmiar miniatury: wysokość dymka nie zmienia się
-                // po layoucie, więc widok nie musi niczego dosuwać.
-                int iw = Math.min(Util.dp(this, 260), bmp.getWidth());
-                int ih = bmp.getWidth() > 0
-                        ? Math.max(1, bmp.getHeight() * iw / bmp.getWidth()) : iw;
-                final Uri imageUri = img;
-                iv.setContentDescription("Zdjęcie MMS. Dotknij, aby zobaczyć "
-                        + "na pełnym ekranie, udostępnić albo zapisać do galerii.");
-                iv.setOnClickListener(v -> {
-                    Intent intent = new Intent(this, PhotoViewerActivity.class);
-                    intent.putExtra("image_uri", imageUri.toString());
-                    intent.putExtra("title", titleView == null
-                            ? "Zdjęcie MMS"
-                            : "Zdjęcie MMS · " + titleView.getText().toString());
-                    startActivity(intent);
-                });
-                iv.setOnLongClickListener(v -> {
-                    showMessageMenu(msgRef);
-                    return true;
-                });
-                bubble.addView(iv, new LinearLayout.LayoutParams(iw, ih));
-            }
-            for (Uri audio : m.audios) {
-                bubble.addView(audioPlayerRow(audio));
-            }
-            for (Uri video : m.videos) {
-                bubble.addView(videoPlayerView(video));
-            }
-            if (m.isMms && !m.outgoing && !shownImage && m.audios.isEmpty()
-                    && m.videos.isEmpty()
-                    && "(wiadomość MMS)".equals(m.text)) {
-                if (MmsManager.hasPendingFrom(this, address)) {
-                    TextView download = new TextView(this);
-                    download.setText("📷  Pobierz MMS");
-                    download.setTextSize(15);
-                    download.setTextColor(Palette.onAccent(Ui.accentFor(this, convColor)));
-                    download.setGravity(Gravity.CENTER);
-                    download.setMinHeight(Util.dp(this, 48));
-                    download.setPadding(Util.dp(this, 14), Util.dp(this, 8),
-                            Util.dp(this, 14), Util.dp(this, 8));
-                    download.setBackground(Ui.rounded(this, Ui.accentFor(this, convColor), 20));
-                    download.setContentDescription("Pobierz MMS");
-                    download.setOnClickListener(v -> {
-                        int started = MmsManager.downloadPendingFrom(this, address);
-                        Toast.makeText(this, started > 0
-                                        ? "Pobieranie MMS rozpoczęte…"
-                                        : MmsManager.isDownloadingFrom(this, address)
-                                                ? "Pobieranie MMS już trwa…"
-                                                : "Nie udało się rozpocząć pobierania MMS.",
-                                Toast.LENGTH_LONG).show();
-                        messagesBox.postDelayed(this::loadMessages, 1500);
-                    });
-                    bubble.addView(download);
-                } else {
-                    TextView hint = new TextView(this);
-                    hint.setText("MMS bez pobranej treści. Jeśli właśnie przyszedł, "
-                            + "poczekaj chwilę — rozmowa odświeży się sama.");
-                    hint.setTextSize(13);
-                    hint.setTextColor(Ui.muted(this));
-                    bubble.addView(hint);
+            String lastDay = "";
+            long[] sepInfo = newSeparatorByThread.get(tid);
+            for (int msgIndex = windowStart; msgIndex < windowEnd; msgIndex++) {
+                Msg m = msgs.get(msgIndex);
+                String day = Util.formatDayLabel(m.date);
+                if (!day.equals(lastDay)) {
+                    lastDay = day;
+                    rows.add(new Row(Row.DAY, -1, day, 0,
+                            -8000000000L - (m.date / 86400000L)));
                 }
+                if (sepInfo != null && (m.isMms ? -m.id : m.id) == sepInfo[0]) {
+                    separatorItemPos = rows.size();
+                    rows.add(new Row(Row.SEPARATOR, -1, "",
+                            (int) sepInfo[1], -9000000003L));
+                }
+                msgItemPositions.add(rows.size());
+                rows.add(new Row(Row.MSG, msgIndex, "", 0,
+                        m.isMms ? -2L * m.id - 1 : 2L * m.id));
             }
-            if (!m.text.isEmpty()) {
-                TextView tv = new TextView(this);
-                tv.setText(linkify(m.text, msgIndex));
-                tv.setMovementMethod(LinkMovementMethod.getInstance());
-                tv.setHighlightColor(android.graphics.Color.TRANSPARENT);
-                tv.setTextSize(Prefs.messageTextSize(this));
-                tv.setTextColor(Ui.text(this));
-                // Duże ekrany / składane: dymek nie rozciąga się na całą
-                // szerokość; przy dużej czcionce systemowej jest szerszy.
-                int widthDp = getResources().getConfiguration().screenWidthDp;
-                tv.setMaxWidth(Util.dp(this, ScalingLogic.bubbleMaxWidthDp(
-                        widthDp, Ui.fontScale(this))));
-                tv.setOnLongClickListener(v -> {
-                    showMessageMenu(msgRef);
-                    return true;
-                });
-                bubble.addView(tv);
-                addLinkPreview(bubble, m);
+            if (Pagination.hasNewer(windowEnd, msgs.size())) {
+                rows.add(new Row(Row.PAGE_NEWER, -1, "",
+                        Pagination.newerCount(windowEnd, msgs.size()), -9000000002L));
             }
-            TextView time = new TextView(this);
-            String status = "";
-            if (m.outgoing && m.id > 0) {
-                // Stany MMS zapisujemy pod ujemnym id, by nie kolidowały z SMS.
-                status = DeliveryReceiver.label(DeliveryReceiver.getState(
-                        this, m.isMms ? -m.id : m.id));
-            }
-            time.setText(Util.formatTime(m.date) + (m.isMms ? " · MMS" : "") + status);
-            time.setTextSize(11);
-            time.setTextColor(Ui.muted(this));
-            time.setGravity(Gravity.END);
-            bubble.addView(time);
-
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(m.outgoing ? Gravity.END : Gravity.START);
-            row.setPadding(Util.dp(this, m.outgoing ? 48 : 0), Util.dp(this, 1),
-                    Util.dp(this, m.outgoing ? 0 : 48), Util.dp(this, 1));
-            row.addView(bubble, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            messagesBox.addView(row);
-            msgRows.add(row);
         }
-        if (Pagination.hasNewer(windowEnd, msgs.size())) {
-            int newer = Pagination.newerCount(windowEnd, msgs.size());
-            messagesBox.addView(pageButton(
-                    "↓ Pokaż nowsze wiadomości (" + newer + ")",
-                    "Pokaż nowsze wiadomości. Poza widokiem jest jeszcze "
-                            + newer + " wiadomości.",
-                    this::expandNewer));
-        }
-        Ui.applyFont(this, messagesBox);
-        if (searchJumpPending && activeHit >= 0 && activeHit < searchHits.size()) {
-            searchJumpPending = false;
-            final int hitMsg = searchHits.get(activeHit).msgIndex;
+        if (messagesAdapter != null) messagesAdapter.notifyDataSetChanged();
+        if (suppressRenderScroll) {
+            // expandOlder/expandNewer same odtwarzają kotwicę.
+            suppressRenderScroll = false;
+        } else if (search.searchJumpPending && search.activeHit >= 0
+                && search.activeHit < search.searchHits.size()) {
+            search.searchJumpPending = false;
+            final int hitMsg = search.searchHits.get(search.activeHit).msgIndex;
             scroll.post(() -> scrollToMsgRow(hitMsg));
         } else if (forceBottom || wasAtBottom) {
             stickToBottom = true;
             jumpToBottom();
-        } else {
+        } else if (anchor[0] >= 0) {
             // Użytkownik czyta historię — zachowaj pozycję po odświeżeniu.
             scroll.post(() -> {
-                scroll.scrollTo(0, savedY);
+                restoreAnchor(anchor[0], anchor[1]);
                 updateScrollDownButton();
                 updateNewMessagesButton();
             });
@@ -2791,7 +2375,300 @@ public class ConversationActivity extends Activity {
         scroll.post(this::updateNewMessagesButton);
     }
 
+    /** Separator dnia (etykieta daty nad pierwszą wiadomością dnia). */
+    private View daySeparator(String day) {
+        TextView sep = new TextView(this);
+        sep.setText(day);
+        sep.setTextSize(12);
+        sep.setTextColor(Ui.muted(this));
+        sep.setGravity(Gravity.CENTER);
+        sep.setBackground(Ui.rounded(this, Ui.surfaceVariant(this), 16));
+        sep.setPadding(Util.dp(this, 10), Util.dp(this, 2),
+                Util.dp(this, 10), Util.dp(this, 2));
+        LinearLayout sepRow = new LinearLayout(this);
+        sepRow.setGravity(Gravity.CENTER);
+        sepRow.setPadding(0, Util.dp(this, 8), 0, Util.dp(this, 4));
+        sepRow.addView(sep);
+        return sepRow;
+    }
 
+    /** Adapter RecyclerView historii rozmowy (wiersze z listy rows). */
+    private class ConversationAdapter
+            extends RecyclerView.Adapter<RowHolder> {
+        ConversationAdapter() {
+            setHasStableIds(true);
+        }
+
+        @Override public int getItemCount() { return rows.size(); }
+
+        @Override public long getItemId(int pos) { return rows.get(pos).stableId; }
+
+        @Override public int getItemViewType(int pos) { return rows.get(pos).type; }
+
+        @Override public RowHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            return new RowHolder();
+        }
+
+        @Override public void onBindViewHolder(RowHolder holder, int pos) {
+            Row row = rows.get(pos);
+            View view;
+            switch (row.type) {
+                case Row.PAGE_OLDER:
+                    view = pageButton(
+                            getString(R.string.conv_older_messages, row.count),
+                            "Pokaż starsze wiadomości. Poza widokiem jest jeszcze "
+                                    + row.count + " wiadomości.",
+                            ConversationActivity.this::expandOlder);
+                    break;
+                case Row.PAGE_NEWER:
+                    view = pageButton(
+                            getString(R.string.conv_newer_messages, row.count),
+                            "Pokaż nowsze wiadomości. Poza widokiem jest jeszcze "
+                                    + row.count + " wiadomości.",
+                            ConversationActivity.this::expandNewer);
+                    break;
+                case Row.DAY:
+                    view = daySeparator(row.day);
+                    break;
+                case Row.SEPARATOR:
+                    view = newMessagesSeparator(row.count);
+                    break;
+                case Row.MSG:
+                    view = buildMessageRow(row.msgIndex);
+                    break;
+                case Row.EMPTY:
+                default: {
+                    TextView empty = new TextView(ConversationActivity.this);
+                    empty.setText("Brak wiadomości w tej rozmowie.");
+                    empty.setTextColor(Ui.muted(ConversationActivity.this));
+                    empty.setGravity(Gravity.CENTER);
+                    view = empty;
+                    break;
+                }
+            }
+            Ui.applyFont(ConversationActivity.this, view);
+            // Animacja pojawienia się tylko najnowszego dymka
+            // (v0.31.0) — przewijanie historii bez animacji.
+            if (row.type == Row.MSG && pos == rows.size() - 1
+                    && System.currentTimeMillis()
+                            - currentMsgs.get(row.msgIndex).date < 15000) {
+                Ui.animateBubble(view);
+            }
+            holder.box.removeAllViews();
+            holder.box.addView(view, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    private class RowHolder extends RecyclerView.ViewHolder {
+        final FrameLayout box;
+
+        RowHolder() {
+            super(new FrameLayout(ConversationActivity.this));
+            box = (FrameLayout) itemView;
+            box.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    /**
+     * Wiersz jednej wiadomości (dymek z mediami, tekstem i godziną).
+     * Kod przeniesiony bez zmian z dawnego render() opartego
+     * o ScrollView; budowany przez adapter dla widocznych pozycji.
+     */
+    private View buildMessageRow(int msgIndex) {
+        Msg m = currentMsgs.get(msgIndex);
+        LinearLayout bubble = new LinearLayout(this);
+        bubble.setOrientation(LinearLayout.VERTICAL);
+        boolean styled = Ui.style(this) != Prefs.STYLE_CLASSIC;
+        bubble.setPadding(Util.dp(this, styled ? 13 : 11),
+                Ui.pad(this, styled ? 9 : 8),
+                Util.dp(this, styled ? 11 : 10), Ui.pad(this, 5));
+        // Dymki wg stylu: klasyczny delikatne zaokrąglenie,
+        // Soft UI miękkie.
+        bubble.setBackground(Ui.bubbleBg(this,
+                m.outgoing ? Ui.bubbleOutFor(this, menus.convColor) : Ui.bubbleIn(this)));
+        Ui.applyShadow(this, bubble, Ui.elevationDp(this));
+        final Msg msgRef = m;
+        bubble.setOnLongClickListener(v -> {
+            bubbles.showMessageMenu(msgRef);
+            return true;
+        });
+
+        boolean shownImage = !m.images.isEmpty();
+        for (int imgIndex = 0; imgIndex < m.images.size(); imgIndex++) {
+            final Uri imageUri = m.images.get(imgIndex);
+            final String imageMime = imgIndex < m.imageMimes.size()
+                    ? m.imageMimes.get(imgIndex) : "";
+            final boolean maybeAnimated =
+                    AnimatedImages.maybeAnimatedMime(imageMime);
+            FrameLayout imageBox = new FrameLayout(this);
+            AnimatedImages.AnimImageView iv =
+                    new AnimatedImages.AnimImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setBackground(Ui.rounded(this, Ui.surfaceVariant(this), 12));
+            iv.setTag(imageUri.toString());
+            iv.setContentDescription(maybeAnimated
+                    ? "Animowany obraz MMS. Dotknij, aby zobaczyć "
+                            + "na pełnym ekranie, udostępnić albo zapisać."
+                    : "Zdjęcie MMS. Dotknij, aby zobaczyć "
+                            + "na pełnym ekranie, udostępnić albo zapisać do galerii.");
+            iv.setOnClickListener(v -> {
+                Intent intent = new Intent(this, PhotoViewerActivity.class);
+                intent.putExtra("image_uri", imageUri.toString());
+                intent.putExtra("title", titleView == null
+                        ? "Zdjęcie MMS"
+                        : "Zdjęcie MMS · " + titleView.getText().toString());
+                startActivity(intent);
+            });
+            iv.setOnLongClickListener(v -> {
+                bubbles.showMessageMenu(msgRef);
+                return true;
+            });
+            int iw = Util.dp(this, 260);
+            int ih = Util.dp(this, 180);
+            imageBox.addView(iv, new FrameLayout.LayoutParams(iw, ih));
+            if (maybeAnimated) {
+                TextView badge = new TextView(this);
+                badge.setText("image/webp".equals(imageMime) ? "WEBP" : "GIF");
+                badge.setTextSize(11);
+                badge.setTypeface(Typeface.DEFAULT_BOLD);
+                badge.setTextColor(android.graphics.Color.WHITE);
+                badge.setGravity(Gravity.CENTER);
+                badge.setPadding(Util.dp(this, 7), Util.dp(this, 2),
+                        Util.dp(this, 7), Util.dp(this, 2));
+                badge.setBackground(Ui.rounded(this,
+                        android.graphics.Color.argb(170, 0, 0, 0), 10));
+                FrameLayout.LayoutParams badgeLp =
+                        new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                Gravity.BOTTOM | Gravity.START);
+                badgeLp.setMargins(Util.dp(this, 8), 0, 0, Util.dp(this, 8));
+                imageBox.addView(badge, badgeLp);
+            }
+            bubble.addView(imageBox, new LinearLayout.LayoutParams(iw, ih));
+            // Dekodowanie poza wątkiem UI (v0.32.0): przewijanie
+            // historii ze zdjęciami/GIF-ami nie szarpie, a placeholder
+            // ma stały rozmiar, więc dymek nie zmienia wysokości.
+            final int maxPx = Util.dp(this, 260);
+            new Thread(() -> {
+                android.graphics.drawable.Drawable drawable = null;
+                Bitmap bmp = null;
+                if (maybeAnimated && Ui.animationsEnabled(this)) {
+                    drawable = AnimatedImages.decode(this, imageUri, maxPx);
+                    if (drawable != null
+                            && !AnimatedImages.isAnimatedDrawable(drawable)) {
+                        drawable = null;
+                    }
+                }
+                if (drawable == null) {
+                    bmp = decodeSampled(imageUri, maxPx);
+                }
+                final android.graphics.drawable.Drawable readyDrawable = drawable;
+                final Bitmap readyBmp = bmp;
+                runOnUiThread(() -> {
+                    if (!imageUri.toString().equals(iv.getTag())) return;
+                    if (readyDrawable != null) {
+                        iv.setImageDrawable(readyDrawable);
+                    } else if (readyBmp != null) {
+                        iv.setImageBitmap(readyBmp);
+                    }
+                });
+            }).start();
+        }
+        for (FilePart file : m.files) {
+            bubble.addView(fileChip(file, msgRef));
+        }
+        for (Uri audio : m.audios) {
+            bubble.addView(media.audioPlayerRow(audio));
+        }
+        for (Uri video : m.videos) {
+            bubble.addView(media.videoPlayerView(video));
+        }
+        if (m.isMms && m.incoming && !shownImage && m.audios.isEmpty()
+                && m.videos.isEmpty() && m.files.isEmpty()
+                && "(wiadomość MMS)".equals(m.text)) {
+            if (MmsManager.hasPendingFrom(this, address)) {
+                TextView download = new TextView(this);
+                download.setText("📷  Pobierz MMS");
+                download.setTextSize(15);
+                download.setTextColor(Palette.onAccent(Ui.accentFor(this, menus.convColor)));
+                download.setGravity(Gravity.CENTER);
+                download.setMinHeight(Util.dp(this, 48));
+                download.setPadding(Util.dp(this, 14), Util.dp(this, 8),
+                        Util.dp(this, 14), Util.dp(this, 8));
+                download.setBackground(Ui.rounded(this, Ui.accentFor(this, menus.convColor), 20));
+                download.setContentDescription("Pobierz MMS");
+                download.setOnClickListener(v -> {
+                    int started = MmsManager.downloadPendingFrom(this, address);
+                    Toast.makeText(this, started > 0
+                                    ? "Pobieranie MMS rozpoczęte…"
+                                    : MmsManager.isDownloadingFrom(this, address)
+                                            ? "Pobieranie MMS już trwa…"
+                                            : "Nie udało się rozpocząć pobierania MMS.",
+                            Toast.LENGTH_LONG).show();
+                    scroll.postDelayed(this::loadMessages, 1500);
+                });
+                bubble.addView(download);
+            } else {
+                TextView hint = new TextView(this);
+                hint.setText("MMS bez pobranej treści. Jeśli właśnie przyszedł, "
+                        + "poczekaj chwilę — rozmowa odświeży się sama.");
+                hint.setTextSize(13);
+                hint.setTextColor(Ui.muted(this));
+                bubble.addView(hint);
+            }
+        }
+        if (!m.text.isEmpty()) {
+            TextView tv = new TextView(this);
+            tv.setText(bubbles.linkify(m.text, msgIndex));
+            // Najpierw zaznaczalność, potem własna obsługa kliknięć:
+            // odwrotna kolejność nadpisywała klikanie linków.
+            tv.setTextIsSelectable(true);
+            tv.setMovementMethod(new ConversationBubbles.BubbleMovementMethod());
+            tv.setHighlightColor(android.graphics.Color.TRANSPARENT);
+            tv.setTextSize(Prefs.messageTextSize(this));
+            tv.setTextColor(Ui.text(this));
+            // Duże ekrany / składane: dymek nie rozciąga się na całą
+            // szerokość; przy dużej czcionce systemowej jest szerszy.
+            int widthDp = getResources().getConfiguration().screenWidthDp;
+            tv.setMaxWidth(Util.dp(this, ScalingLogic.bubbleMaxWidthDp(
+                    widthDp, Ui.fontScale(this))));
+            tv.setOnLongClickListener(v -> {
+                bubbles.showMessageMenu(msgRef);
+                return true;
+            });
+            bubble.addView(tv);
+            bubbles.addLinkPreview(bubble, m);
+            bubbles.addBubbleExtras(bubble, m);
+        }
+        TextView time = new TextView(this);
+        String status = "";
+        if (m.outgoing && m.id > 0) {
+            // Stany MMS zapisujemy pod ujemnym id, by nie kolidowały z SMS.
+            status = DeliveryReceiver.label(this,
+                    DeliveryReceiver.getEffectiveState(
+                            this, m.isMms ? -m.id : m.id, m.date));
+        }
+        time.setText(Util.formatTime(m.date)
+                + (m.isMms ? " · MMS" : "") + status);
+        time.setTextSize(11);
+        time.setTextColor(Ui.muted(this));
+        time.setGravity(Gravity.END);
+        bubble.addView(time);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(m.outgoing ? Gravity.END : Gravity.START);
+        row.setPadding(Util.dp(this, m.outgoing ? 48 : 0), Util.dp(this, 1),
+                Util.dp(this, m.outgoing ? 0 : 48), Util.dp(this, 1));
+        row.addView(bubble, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
 
     // ------------------------------------------------------------------
     // Separator „Nowe wiadomości” i wyszukiwarka w rozmowie
@@ -2802,7 +2679,7 @@ public class ConversationActivity extends Activity {
         boolean[] outgoing = new boolean[msgs.size()];
         boolean[] read = new boolean[msgs.size()];
         for (int i = 0; i < msgs.size(); i++) {
-            outgoing[i] = msgs.get(i).outgoing;
+            outgoing[i] = !msgs.get(i).incoming;
             read[i] = msgs.get(i).read;
         }
         int first = ThreadSearch.firstUnreadIncoming(outgoing, read);
@@ -2828,7 +2705,7 @@ public class ConversationActivity extends Activity {
         lineL.setBackgroundColor(Ui.accent(this));
         row.addView(lineL, new LinearLayout.LayoutParams(0, Util.dp(this, 2), 1f));
         TextView label = new TextView(this);
-        label.setText(ThreadSearch.separatorLabel(count));
+        label.setText(getString(R.string.conv_new_messages, count));
         label.setTextSize(12.5f);
         label.setTypeface(Typeface.DEFAULT_BOLD);
         label.setTextColor(Ui.onAccent(this));
@@ -2849,20 +2726,31 @@ public class ConversationActivity extends Activity {
     }
 
     /** Przycisk „Nowe ↑” widać tylko, gdy separator jest nad widokiem. */
-    private void updateNewMessagesButton() {
-        if (newMessagesButton == null) return;
-        boolean show = separatorView != null && separatorView.isAttachedToWindow()
-                && separatorView.getBottom() < scroll.getScrollY() + Util.dp(this, 8);
+    void updateNewMessagesButton() {
+        if (newMessagesButton == null || layoutManager == null) return;
+        boolean show = false;
+        if (separatorItemPos >= 0) {
+            int first = layoutManager.findFirstVisibleItemPosition();
+            if (separatorItemPos < first) {
+                show = true;
+            } else if (separatorItemPos == first) {
+                View child = layoutManager.findViewByPosition(first);
+                show = child != null
+                        && child.getBottom() < Util.dp(this, 8);
+            }
+        }
         newMessagesButton.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     private void scrollToSeparator() {
-        if (separatorView == null) return;
+        if (separatorItemPos < 0 || layoutManager == null) return;
         stickToBottom = false;
-        int y = Math.max(0, separatorView.getTop() - Util.dp(this, 72));
-        scroll.scrollTo(0, y);
-        updateScrollDownButton();
-        updateNewMessagesButton();
+        layoutManager.scrollToPositionWithOffset(
+                separatorItemPos, Util.dp(this, 72));
+        scroll.post(() -> {
+            updateScrollDownButton();
+            updateNewMessagesButton();
+        });
     }
 
     /** Natychmiastowy skok do wiersza wiadomości (bez animowanego szarpania). */
@@ -2879,185 +2767,20 @@ public class ConversationActivity extends Activity {
             return;
         }
         int rowIndex = msgIndex - windowStart;
-        if (rowIndex < 0 || rowIndex >= msgRows.size()) return;
-        View row = msgRows.get(rowIndex);
-        int y = Math.max(0, row.getTop() - Util.dp(this, 96));
-        int maxY = Math.max(0, messagesBox.getHeight() - scroll.getHeight());
-        scroll.scrollTo(0, Math.min(y, maxY));
-        stickToBottom = isExactlyAtBottom();
-        updateScrollDownButton();
-        updateNewMessagesButton();
-    }
-
-    private TextView searchBarButton(String label, String desc,
-                                     View.OnClickListener click) {
-        TextView b = new TextView(this);
-        b.setText(label);
-        b.setTextSize(18);
-        b.setTextColor(Ui.accentText(this));
-        b.setGravity(Gravity.CENTER);
-        b.setMinWidth(Util.dp(this, 48));
-        b.setMinHeight(Util.dp(this, 48));
-        b.setContentDescription(desc);
-        b.setOnClickListener(click);
-        return b;
-    }
-
-    private void openSearch() {
-        if (searchBar == null) return;
-        if (!searchOpen) {
-            searchOpen = true;
-            focusHighlight = false;
-            scrollBeforeSearch = scroll.getScrollY();
-            windowBeforeSearch = new int[]{windowStart, windowEnd};
-            searchBar.setVisibility(View.VISIBLE);
-        }
-        searchInput.requestFocus();
-        searchInput.setSelection(searchInput.getText().length());
-        InputMethodManager imm = (InputMethodManager)
-                getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null) {
-            imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
-        }
-        updateSearchCounter();
-    }
-
-    /**
-     * Zamyka wyszukiwarkę. restorePosition=true wraca do pozycji sprzed
-     * wyszukiwania; false (przełączenie karty) tylko czyści stan.
-     */
-    private void closeSearch(boolean restorePosition) {
-        searchHandler.removeCallbacks(searchRunnable);
-        boolean wasOpen = searchOpen;
-        searchOpen = false;
-        searchQuery = "";
-        searchHits = new ArrayList<>();
-        activeHit = -1;
-        searchJumpPending = false;
-        if (searchBar != null) searchBar.setVisibility(View.GONE);
-        if (searchInput != null && searchInput.getText().length() > 0) {
-            // Bez wywoływania wyszukiwania przy czyszczeniu pola.
-            searchInput.setText("");
-        }
-        if (!wasOpen) return;
-        InputMethodManager imm = (InputMethodManager)
-                getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null && searchInput != null) {
-            imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
-        }
-        if (restorePosition) {
-            if (windowBeforeSearch != null) {
-                windowStart = windowBeforeSearch[0];
-                windowEnd = windowBeforeSearch[1];
-                windowBeforeSearch = null;
-            }
-            render(currentMsgs, threadId);
-            scroll.post(() -> {
-                scroll.scrollTo(0, scrollBeforeSearch);
-                stickToBottom = isExactlyAtBottom();
-                updateScrollDownButton();
-                updateNewMessagesButton();
-            });
-        }
-    }
-
-    /** Po zmianie zapytania (debounce): trafienia, aktywne i skok do niego. */
-    private void applySearchQuery() {
-        if (!searchOpen || searchInput == null) return;
-        searchQuery = searchInput.getText().toString();
-        recomputeHits(true);
-        updateSearchCounter();
-        if (activeHit >= 0 && activeHit < searchHits.size()) {
-            // Trafienie może być w niezaładowanej partii historii —
-            // okno przesuwa się tak, aby je objąć.
-            int[] window = Pagination.ensureVisible(windowStart, windowEnd,
-                    currentMsgs.size(), searchHits.get(activeHit).msgIndex);
-            windowStart = window[0];
-            windowEnd = window[1];
-            searchJumpPending = true;
-        }
-        render(currentMsgs, threadId);
-    }
-
-    /**
-     * Przelicza trafienia dla bieżącego zapytania. pickNearest=true wybiera
-     * trafienie najbliższe bieżącej pozycji widoku; inaczej zachowuje
-     * aktywny indeks w granicach listy (odświeżenie rozmowy).
-     */
-    private void recomputeHits(boolean pickNearest) {
-        List<String> texts = new ArrayList<>();
-        for (Msg m : currentMsgs) texts.add(m.text);
-        searchHits = ThreadSearch.findAll(texts, searchQuery);
-        if (searchHits.isEmpty()) {
-            activeHit = -1;
-            return;
-        }
-        if (pickNearest) {
-            int y = scroll.getScrollY();
-            int chosen = 0;
-            for (int i = 0; i < searchHits.size(); i++) {
-                int idx = searchHits.get(i).msgIndex - windowStart;
-                if (idx >= 0 && idx < msgRows.size()
-                        && msgRows.get(idx).getBottom() >= y) {
-                    chosen = i;
-                    break;
-                }
-                chosen = 0; // wszystkie nad widokiem — zacznij od pierwszego
-            }
-            activeHit = chosen;
-        } else if (activeHit >= searchHits.size()) {
-            activeHit = searchHits.size() - 1;
-        } else if (activeHit < 0) {
-            activeHit = 0;
-        }
-    }
-
-    private void updateSearchCounter() {
-        if (searchCounter == null) return;
-        boolean hasQuery = !searchQuery.trim().isEmpty();
-        searchCounter.setText(ThreadSearch.counterLabel(
-                activeHit, searchHits.size(), hasQuery));
-        searchCounter.setContentDescription(hasQuery
-                ? (searchHits.isEmpty() ? "Brak wyników wyszukiwania"
-                        : "Wynik " + (activeHit + 1) + " z " + searchHits.size())
-                : "");
-        float alpha = searchHits.isEmpty() ? 0.35f : 1f;
-        if (searchPrev != null) searchPrev.setAlpha(alpha);
-        if (searchNext != null) searchNext.setAlpha(alpha);
-    }
-
-    /** Poprzedni/następny wynik, cyklicznie, ze skokiem do trafienia. */
-    private void moveHit(int direction) {
-        if (!searchOpen) return;
-        // Zapytanie mogło zmienić się przed upływem debounce.
-        String q = searchInput == null ? "" : searchInput.getText().toString();
-        if (!q.equals(searchQuery)) {
-            searchHandler.removeCallbacks(searchRunnable);
-            searchQuery = q;
-            recomputeHits(true);
-        }
-        if (searchHits.isEmpty()) {
-            updateSearchCounter();
-            return;
-        }
-        activeHit = direction >= 0
-                ? ThreadSearch.nextIndex(activeHit, searchHits.size())
-                : ThreadSearch.prevIndex(activeHit, searchHits.size());
-        updateSearchCounter();
-        if (activeHit >= 0 && activeHit < searchHits.size()) {
-            int[] window = Pagination.ensureVisible(windowStart, windowEnd,
-                    currentMsgs.size(), searchHits.get(activeHit).msgIndex);
-            windowStart = window[0];
-            windowEnd = window[1];
-        }
-        searchJumpPending = true;
-        render(currentMsgs, threadId);
+        if (rowIndex < 0 || rowIndex >= msgItemPositions.size()) return;
+        layoutManager.scrollToPositionWithOffset(
+                msgItemPositions.get(rowIndex), Util.dp(this, 96));
+        scroll.post(() -> {
+            stickToBottom = isExactlyAtBottom();
+            updateScrollDownButton();
+            updateNewMessagesButton();
+        });
     }
 
     @Override
     public void onBackPressed() {
-        if (searchOpen) {
-            closeSearch(true);
+        if (search.searchOpen) {
+            search.closeSearch(true);
             return;
         }
         if (focusHighlight) {
@@ -3069,706 +2792,87 @@ public class ConversationActivity extends Activity {
 
     private void clearFocusHighlight() {
         focusHighlight = false;
-        searchQuery = "";
-        searchHits = new ArrayList<>();
-        activeHit = -1;
+        search.searchQuery = "";
+        search.searchHits = new ArrayList<>();
+        search.activeHit = -1;
         render(currentMsgs, threadId);
     }
 
-    /** Klikalne linki, e-maile i numery telefonu w treści dymka. */
-    private CharSequence linkify(String text, int msgIndex) {
-        SpannableString span = new SpannableString(text);
-        // Podświetlenie trafień wyszukiwarki (aktywne mocniej).
-        if ((searchOpen || focusHighlight) && !searchQuery.trim().isEmpty()) {
-            for (int i = 0; i < searchHits.size(); i++) {
-                ThreadSearch.Hit h = searchHits.get(i);
-                if (h.msgIndex != msgIndex) continue;
-                int start = Math.max(0, Math.min(h.start, text.length()));
-                int end = Math.max(start, Math.min(h.end, text.length()));
-                if (end <= start) continue;
-                boolean active = i == activeHit;
-                span.setSpan(new BackgroundColorSpan(active
-                                ? Color.rgb(255, 170, 60) : Color.rgb(255, 235, 150)),
-                        start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                span.setSpan(new ForegroundColorSpan(Color.rgb(27, 42, 36)),
-                        start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
-        for (LinkMeta.Found f : LinkMeta.findLinks(text)) {
-            final String href = f.href;
-            ClickableSpan click = new ClickableSpan() {
-                @Override
-                public void onClick(View widget) {
-                    openHref(href);
-                }
-                @Override
-                public void updateDrawState(android.text.TextPaint ds) {
-                    ds.setColor(Ui.linkColor(ConversationActivity.this));
-                    ds.setUnderlineText(true);
-                }
-            };
-            span.setSpan(click, f.start, f.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            span.setSpan(new UnderlineSpan(), f.start, f.end,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        return span;
-    }
-
-    private void openHref(String href) {
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(href));
-            startActivity(i);
-        } catch (Exception e) {
-            Toast.makeText(this, "Nie udało się otworzyć linku.", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    /**
-     * Karta automatycznego podglądu pierwszego linku WWW w wiadomości.
-     * Pobierana asynchronicznie z cache; brak metadanych = brak karty.
-     */
-    private void addLinkPreview(LinearLayout bubble, Msg m) {
-        if (!Prefs.linkPreviewEnabled(this)) return;
-        final String url = LinkMeta.firstWebUrl(m.text);
-        if (url == null) return;
-        final LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.rounded(this, Ui.surfaceVariant(this), 16));
-        card.setPadding(Util.dp(this, 8), Util.dp(this, 6),
-                Util.dp(this, 8), Util.dp(this, 6));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Util.dp(this, 4);
-        // Rezerwujemy miejsce od razu (stała wysokość), żeby pojawienie
-        // się podglądu nie zmieniało wysokości rozmowy.
-        card.setVisibility(View.INVISIBLE);
-        lp.height = Util.dp(this, 120);
-        card.setContentDescription("Podgląd linku " + LinkMeta.domainOf(url)
-                + ". Kliknij, aby otworzyć.");
-        card.setOnClickListener(v -> openHref(url));
-        card.setOnLongClickListener(v -> {
-            showMessageMenu(m);
+    /** Chip załącznika generycznego MMS: otwiera plik inną aplikacją. */
+    private View fileChip(final FilePart file, final Msg msgRef) {
+        TextView chip = new TextView(this);
+        String label = AttachmentLogic.displayLabel(file.mime, file.name);
+        chip.setText("📎  " + label
+                + (file.name.isEmpty() ? "" : "\n" + file.name));
+        chip.setTextSize(14);
+        chip.setTextColor(Ui.text(this));
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setMinHeight(Util.dp(this, 52));
+        chip.setPadding(Util.dp(this, 14), Util.dp(this, 8),
+                Util.dp(this, 14), Util.dp(this, 8));
+        chip.setBackground(Ui.ripple(this, Ui.surfaceVariant(this), 14));
+        chip.setContentDescription("Załącznik MMS: " + label
+                + ". Dotknij, aby otworzyć.");
+        chip.setOnClickListener(v -> openFilePart(file));
+        chip.setOnLongClickListener(v -> {
+            bubbles.showMessageMenu(msgRef);
             return true;
         });
-        bubble.addView(card, lp);
-        LinkPreview.load(this, url, (meta, image) -> {
-            if (!card.isAttachedToWindow()) return;
-            if (meta == null) { card.setVisibility(View.GONE); return; }
-            card.removeAllViews();
-            if (image != null) {
-                ImageView iv = new ImageView(this);
-                iv.setAdjustViewBounds(true);
-                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                iv.setMaxHeight(Util.dp(this, 160));
-                iv.setImageBitmap(image);
-                card.addView(iv);
-            }
-            if (!meta.title.isEmpty()) {
-                TextView t = new TextView(this);
-                t.setText(meta.title);
-                t.setTextSize(Prefs.messageTextSize(this) - 1);
-                t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-                t.setTextColor(Ui.text(this));
-                t.setMaxLines(2);
-                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                t.setPadding(0, Util.dp(this, 4), 0, 0);
-                card.addView(t);
-            }
-            if (!meta.description.isEmpty()) {
-                TextView d = new TextView(this);
-                d.setText(meta.description);
-                d.setTextSize(Prefs.messageTextSize(this) - 2.5f);
-                d.setTextColor(Ui.muted(this));
-                d.setMaxLines(2);
-                d.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                card.addView(d);
-            }
-            TextView domain = new TextView(this);
-            domain.setText("🔗 " + meta.domain);
-            domain.setTextSize(12);
-            domain.setTextColor(Ui.accentText(this));
-            domain.setPadding(0, Util.dp(this, 3), 0, 0);
-            card.addView(domain);
-            Ui.applyFont(this, card);
-            card.setVisibility(View.VISIBLE);
-            // Bez dosuwania: miejsce było zarezerwowane, wysokość stała.
-        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Util.dp(this, 4);
+        chip.setLayoutParams(lp);
+        return chip;
     }
 
-    /** Menu długiego przytrzymania: kopiowanie linku/wiadomości i usuwanie. */
-    private void showMessageMenu(Msg m) {
-        List<String> labels = new ArrayList<>();
-        List<Runnable> actions = new ArrayList<>();
-        for (LinkMeta.Found f : LinkMeta.findLinks(m.text)) {
-            if (f.href.startsWith("http")) {
-                final String href = f.href;
-                labels.add("Kopiuj link (" + LinkMeta.domainOf(href) + ")");
-                actions.add(() -> copyToClipboard("Link", href));
-            }
-        }
-        if (!m.text.isEmpty()) {
-            labels.add("Kopiuj wiadomość");
-            actions.add(() -> copyToClipboard("Wiadomość", m.text));
-        }
-        labels.add("Usuń wiadomość");
-        actions.add(() -> confirmDeleteMessage(m));
-        Ui.dialog(this)
-                .setItems(labels.toArray(new String[0]),
-                        (d, which) -> actions.get(which).run())
-                .show();
-    }
-
-    private void copyToClipboard(String label, String text) {
-        try {
-            android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                    getSystemService(CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text));
-            Toast.makeText(this, "Skopiowano.", Toast.LENGTH_SHORT).show();
-        } catch (Exception ignored) {}
-    }
-
-    private void confirmDeleteMessage(Msg m) {
-        if (!Util.isDefaultSmsApp(this)) {
-            Toast.makeText(this,
-                    "Usuwanie wiadomości działa, gdy aplikacja jest domyślną aplikacją SMS.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        Runnable delete = () -> new Thread(() -> {
-            // Najpierw pełna kopia do kosza — bez niej nie usuwamy.
-            BackupFormat.TrashEntry entry = new BackupFormat.TrashEntry();
-            entry.kind = "wiadomosc";
-            entry.title = titleView != null ? titleView.getText().toString() : address;
-            entry.address = address;
-            MessageStore.captureMessage(this, m.isMms, m.id, entry.sms, entry.mms);
-            String trashId = entry.total() > 0 ? Trash.save(this, entry) : null;
-            if (entry.total() > 0 && trashId == null) {
-                runOnUiThread(() -> Toast.makeText(this,
-                        "Nie udało się zapisać kopii do kosza — wiadomość nie została usunięta.",
-                        Toast.LENGTH_LONG).show());
-                return;
-            }
-            try {
-                Uri uri = m.isMms
-                        ? Uri.parse("content://mms/" + m.id)
-                        : Uri.parse("content://sms/" + m.id);
-                getContentResolver().delete(uri, null, null);
-            } catch (Exception ignored) {}
-            runOnUiThread(() -> {
-                loadMessages();
-                if (trashId != null) {
-                    Ui.showUndoBar(this, scrollFrame, "Usunięto wiadomość",
-                            () -> undoTrash(trashId));
-                } else {
-                    Toast.makeText(this, "Wiadomość usunięta.", Toast.LENGTH_SHORT).show();
-                }
-            });
-        }).start();
-        if (Prefs.getBool(this, Prefs.CONFIRM_DELETE, true)) {
-            int days = Prefs.trashDays(this);
-            Ui.dialog(this)
-                    .setTitle("Usunąć wiadomość?")
-                    .setMessage("Wiadomość trafi do kosza"
-                            + (days > 0 ? " na " + days + " dni" : "")
-                            + ". Będziesz mógł cofnąć usunięcie od razu albo "
-                            + "przywrócić ją później z kosza.")
-                    .setPositiveButton("Usuń", (d, w) -> delete.run())
-                    .setNegativeButton("Anuluj", null)
-                    .show();
-        } else {
-            delete.run();
-        }
-    }
-
-
-    /** Cofnięcie usunięcia z paska „Usunięto · Cofnij”. */
-    private void undoTrash(String trashId) {
-        new Thread(() -> {
-            MessageStore.RestoreResult r = Trash.restore(this, trashId);
-            runOnUiThread(() -> {
-                Toast.makeText(this, r == null
-                                ? "Nie udało się cofnąć usunięcia."
-                                : "Przywrócono wiadomość.",
-                        Toast.LENGTH_SHORT).show();
-                loadMessages();
-            });
-        }).start();
-    }
-
-    // ------------------------------------------------------------------
-    // Wiadomości głosowe (nagrywanie, odsłuch, wysyłka jako MMS)
-    // Format AMR-NB: ~1,5 KB/s, więc 2 minuty mieszczą się w limicie MMS,
-    // a nagranie odtworzy praktycznie każda aplikacja Wiadomości.
-    // ------------------------------------------------------------------
-
-    private static String formatDuration(long ms) {
-        long sec = Math.max(0, ms / 1000);
-        return (sec / 60) + ":" + String.format("%02d", sec % 60);
-    }
-
-    private void onMicClicked() {
-        if (voiceRecording) return;
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED) {
-            startRecording();
-            return;
-        }
-        Ui.dialog(this)
-                .setTitle("Wiadomość głosowa")
-                .setMessage("Aby nagrać wiadomość głosową, aplikacja potrzebuje "
-                        + "dostępu do mikrofonu. Nagrywanie działa tylko po "
-                        + "dotknięciu przycisku mikrofonu, a nagranie wyślesz "
-                        + "sam jako MMS do wybranego odbiorcy.")
-                .setPositiveButton("Zezwól", (d, w) -> requestPermissions(
-                        new String[]{Manifest.permission.RECORD_AUDIO},
-                        REQ_RECORD_AUDIO))
-                .setNegativeButton("Anuluj", null)
-                .show();
-    }
-
-    private void startRecording() {
-        stopPlayback();
-        voiceQuality = Prefs.mmsQuality(this);
-        try {
-            voiceFile = new File(getCacheDir(),
-                    "glos_" + System.currentTimeMillis() + ".amr");
-            recorder = new MediaRecorder();
-            recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.AMR_NB);
-            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB);
-            recorder.setAudioSamplingRate(8000);
-            recorder.setAudioEncodingBitRate(12200);
-            recorder.setMaxDuration((int) MmsQuality.voiceMaxDurationMs(voiceQuality));
-            recorder.setMaxFileSize(MmsQuality.voiceMaxFileBytes(voiceQuality));
-            recorder.setOutputFile(voiceFile.getAbsolutePath());
-            recorder.setOnInfoListener((mr, what, extra) -> {
-                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED
-                        || what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) {
-                    stopRecording();
-                }
-            });
-            recorder.prepare();
-            recorder.start();
-            voiceRecording = true;
-            voiceStartedAt = System.currentTimeMillis();
-            showRecordingBar(0);
-            voiceHandler.removeCallbacks(voiceTick);
-            voiceHandler.postDelayed(voiceTick, 250);
-        } catch (Exception e) {
-            voiceRecording = false;
-            releaseRecorder();
-            Toast.makeText(this, "Nie udało się rozpocząć nagrywania: "
-                    + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private TextView voiceButton(String label, String desc, View.OnClickListener click) {
-        TextView b = new TextView(this);
-        b.setText(label);
-        b.setTextSize(15);
-        b.setTextColor(Ui.accentText(this));
-        b.setGravity(Gravity.CENTER);
-        b.setMinHeight(Util.dp(this, 48));
-        b.setPadding(Util.dp(this, 12), Util.dp(this, 8),
-                Util.dp(this, 12), Util.dp(this, 8));
-        b.setContentDescription(desc);
-        b.setOnClickListener(click);
-        return b;
-    }
-
-    private void showRecordingBar(long elapsedMs) {
-        if (voiceBox == null) return;
-        voiceBox.removeAllViews();
-        voiceBox.setVisibility(View.VISIBLE);
-        TextView label = new TextView(this);
-        label.setText("🔴 Nagrywanie… " + formatDuration(elapsedMs) + " / "
-                + formatDuration(MmsQuality.voiceMaxDurationMs(voiceQuality))
-                + " (jakość " + MmsQuality.name(voiceQuality) + ")");
-        label.setTextSize(15);
-        label.setTextColor(Ui.text(this));
-        voiceBox.addView(label, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        voiceBox.addView(voiceButton("⏹ Stop", "Zatrzymaj nagrywanie",
-                v -> stopRecording()));
-        voiceBox.addView(voiceButton("✕ Anuluj", "Anuluj nagrywanie",
-                v -> cancelRecording()));
-        Ui.applyFont(this, voiceBox);
-    }
-
-    private void releaseRecorder() {
-        if (recorder != null) {
-            try { recorder.release(); } catch (Exception ignored) {}
-            recorder = null;
-        }
-    }
-
-    private void stopRecording() {
-        if (!voiceRecording) return;
-        voiceRecording = false;
-        voiceHandler.removeCallbacks(voiceTick);
-        voiceDurationMs = System.currentTimeMillis() - voiceStartedAt;
-        try {
-            recorder.stop();
-        } catch (Exception e) {
-            // Za krótkie nagranie — MediaRecorder zgłasza błąd przy stop().
-            releaseRecorder();
-            deleteVoiceFile();
-            hideVoiceBox();
-            Toast.makeText(this, "Nagranie było za krótkie.",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-        releaseRecorder();
-        if (voiceFile == null || !voiceFile.exists() || voiceFile.length() == 0) {
-            hideVoiceBox();
-            Toast.makeText(this, "Nagranie nie powiodło się.",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-        showVoicePreview();
-    }
-
-    private void cancelRecording() {
-        if (voiceRecording) {
-            voiceRecording = false;
-            voiceHandler.removeCallbacks(voiceTick);
-            try { recorder.stop(); } catch (Exception ignored) {}
-            releaseRecorder();
-        }
-        stopPlayback();
-        deleteVoiceFile();
-        hideVoiceBox();
-    }
-
-    private void deleteVoiceFile() {
-        if (voiceFile != null) {
-            try { voiceFile.delete(); } catch (Exception ignored) {}
-            voiceFile = null;
-        }
-    }
-
-    private void hideVoiceBox() {
-        if (voiceBox != null) {
-            voiceBox.removeAllViews();
-            voiceBox.setVisibility(View.GONE);
-        }
-    }
-
-    private void showVoicePreview() {
-        voiceBox.removeAllViews();
-        voiceBox.setVisibility(View.VISIBLE);
-        TextView label = new TextView(this);
-        label.setText("🎤 Wiadomość głosowa " + formatDuration(voiceDurationMs));
-        label.setTextSize(15);
-        label.setTextColor(Ui.text(this));
-        voiceBox.addView(label, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView play = voiceButton("▶ Odsłuchaj", "Odsłuchaj nagranie", null);
-        play.setOnClickListener(v -> togglePlayback(
-                Uri.fromFile(voiceFile), play, null, null));
-        voiceBox.addView(play);
-        voiceBox.addView(voiceButton("➤ Wyślij", "Wyślij wiadomość głosową",
-                v -> sendVoiceMms()));
-        voiceBox.addView(voiceButton("✕ Usuń", "Usuń nagranie",
-                v -> cancelRecording()));
-        Ui.applyFont(this, voiceBox);
-    }
-
-    private void sendVoiceMms() {
-        if (address.isEmpty()) {
-            Toast.makeText(this, "Brak numeru odbiorcy.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (voiceFile == null || !voiceFile.exists()) return;
-        stopPlayback();
-        stickToBottom = true;
-        File file = voiceFile;
-        voiceFile = null;
-        hideVoiceBox();
-        startSend(input.getText().toString().trim(), null, null, null, file);
-    }
-
-    private void sendVoiceMmsNow(final String body, final File file,
-                                 final String addr, final int quality) {
-        Toast.makeText(this, "Wysyłanie wiadomości głosowej…",
-                Toast.LENGTH_SHORT).show();
+    /** Kopiuje część MMS do cache i otwiera ją z grantem URI. */
+    private void openFilePart(final FilePart file) {
         new Thread(() -> {
             try {
-                byte[] amr = Files.readAllBytes(file.toPath());
-                MmsManager.sendAudioMms(this, addr, body, amr, quality);
+                String ext = AttachmentLogic.extensionForMime(file.mime);
+                String name = AttachmentLogic.sanitizeFileName(
+                        file.name, file.mime);
+                if (name == null || name.isEmpty()) {
+                    name = "zalacznik" + (ext.isEmpty() ? "" : "." + ext);
+                }
+                java.io.File outFile = new java.io.File(
+                        MmsFileProvider.mmsDir(this), name);
+                try (InputStream in = getContentResolver()
+                        .openInputStream(file.uri);
+                     java.io.OutputStream out =
+                             new java.io.FileOutputStream(outFile)) {
+                    if (in == null) throw new Exception("brak pliku");
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                Uri shareUri = MmsFileProvider.uriForFile(outFile);
                 runOnUiThread(() -> {
-                    try { file.delete(); } catch (Exception ignored) {}
-                    clearInputIfMatches(body);
-                    if (messagesBox != null) {
-                        messagesBox.postDelayed(this::loadMessages, 800);
+                    Intent view = new Intent(Intent.ACTION_VIEW);
+                    view.setDataAndType(shareUri,
+                            file.mime.isEmpty() ? "*/*" : file.mime);
+                    view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    view.setClipData(android.content.ClipData.newUri(
+                            getContentResolver(), "Załącznik MMS", shareUri));
+                    try {
+                        startActivity(Intent.createChooser(view,
+                                "Otwórz załącznik"));
+                    } catch (Exception e) {
+                        Toast.makeText(this,
+                                "Brak aplikacji do otwarcia tego pliku.",
+                                Toast.LENGTH_LONG).show();
                     }
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this,
-                        "Nie udało się wysłać wiadomości głosowej: "
-                                + e.getMessage()
-                                + ". Sprawdź dane mobilne i ustawienia APN/MMS.",
+                        "Nie udało się otworzyć załącznika.",
                         Toast.LENGTH_LONG).show());
             }
         }).start();
     }
 
-    /**
-     * Odtwarzacz wideo w dymku: miniatura (kadr), przycisk ▶/⏸,
-     * czas nagrania i przycisk pełnego ekranu. Stały rozmiar 260x160 dp,
-     * żeby wysokość dymka nie zmieniała się po layoucie.
-     */
-    private View videoPlayerView(final Uri video) {
-        FrameLayout box = new FrameLayout(this);
-        box.setBackground(Ui.rounded(this, Color.BLACK, 16));
-        int width = Util.dp(this, 260);
-        int height = Util.dp(this, 160);
-        final android.widget.VideoView videoView =
-                new android.widget.VideoView(this);
-        videoView.setVisibility(View.GONE);
-        box.addView(videoView, new FrameLayout.LayoutParams(width, height));
-        final ImageView thumb = new ImageView(this);
-        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        String cacheKey = video + "@video";
-        Bitmap cached = THUMB_CACHE.get(cacheKey);
-        if (cached == null) {
-            cached = VideoTranscoder.thumbnail(this, video, width);
-            if (cached != null) THUMB_CACHE.put(cacheKey, cached);
-        }
-        if (cached != null) thumb.setImageBitmap(cached);
-        thumb.setContentDescription("Miniatura wideo MMS");
-        box.addView(thumb, new FrameLayout.LayoutParams(width, height));
-        final TextView play = new TextView(this);
-        play.setText("▶");
-        play.setTextSize(24);
-        play.setTextColor(Color.WHITE);
-        play.setGravity(Gravity.CENTER);
-        play.setBackground(Ui.oval(Color.argb(150, 0, 0, 0)));
-        play.setMinWidth(Util.dp(this, 56));
-        play.setMinHeight(Util.dp(this, 56));
-        play.setContentDescription("Odtwórz wideo MMS");
-        box.addView(play, new FrameLayout.LayoutParams(
-                Util.dp(this, 56), Util.dp(this, 56), Gravity.CENTER));
-        long dur = VideoTranscoder.durationMs(this, video);
-        TextView time = new TextView(this);
-        time.setText("🎬 " + (dur > 0 ? VideoPlan.formatDuration(dur) : "Wideo"));
-        time.setTextSize(12.5f);
-        time.setTextColor(Color.WHITE);
-        time.setBackground(Ui.rounded(this, Color.argb(150, 0, 0, 0), 10));
-        time.setPadding(Util.dp(this, 8), Util.dp(this, 3),
-                Util.dp(this, 8), Util.dp(this, 3));
-        FrameLayout.LayoutParams timeLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.START);
-        timeLp.setMargins(Util.dp(this, 8), 0, 0, Util.dp(this, 8));
-        box.addView(time, timeLp);
-        TextView fullscreen = new TextView(this);
-        fullscreen.setText("⛶");
-        fullscreen.setTextSize(20);
-        fullscreen.setTextColor(Color.WHITE);
-        fullscreen.setGravity(Gravity.CENTER);
-        fullscreen.setBackground(Ui.oval(Color.argb(150, 0, 0, 0)));
-        fullscreen.setMinWidth(Util.dp(this, 48));
-        fullscreen.setMinHeight(Util.dp(this, 48));
-        fullscreen.setContentDescription("Odtwórz wideo na pełnym ekranie");
-        FrameLayout.LayoutParams fsLp = new FrameLayout.LayoutParams(
-                Util.dp(this, 48), Util.dp(this, 48),
-                Gravity.BOTTOM | Gravity.END);
-        fsLp.setMargins(0, 0, Util.dp(this, 8), Util.dp(this, 8));
-        box.addView(fullscreen, fsLp);
-        play.setOnClickListener(v ->
-                toggleVideoPlayback(video, videoView, thumb, play));
-        thumb.setOnClickListener(v ->
-                toggleVideoPlayback(video, videoView, thumb, play));
-        videoView.setOnClickListener(v ->
-                toggleVideoPlayback(video, videoView, thumb, play));
-        fullscreen.setOnClickListener(v -> {
-            stopVideoPlayback();
-            VideoUi.showFullscreen(this, video, "Wideo MMS");
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, height);
-        lp.bottomMargin = Util.dp(this, 4);
-        box.setLayoutParams(lp);
-        return box;
-    }
-
-    private void toggleVideoPlayback(Uri video,
-                                     android.widget.VideoView videoView,
-                                     ImageView thumb, TextView play) {
-        if (playingVideoView == videoView && video.equals(playingVideoUri)) {
-            try {
-                if (videoView.isPlaying()) {
-                    videoView.pause();
-                    play.setText("▶");
-                    play.setContentDescription("Odtwórz wideo MMS");
-                } else {
-                    videoView.start();
-                    play.setText("⏸");
-                    play.setContentDescription("Wstrzymaj wideo MMS");
-                }
-            } catch (Exception ignored) {}
-            return;
-        }
-        stopVideoPlayback();
-        stopPlayback();
-        playingVideoView = videoView;
-        playingVideoButton = play;
-        playingVideoThumb = thumb;
-        playingVideoUri = video;
-        thumb.setVisibility(View.GONE);
-        videoView.setVisibility(View.VISIBLE);
-        play.setText("⏸");
-        play.setContentDescription("Wstrzymaj wideo MMS");
-        try {
-            videoView.setVideoURI(video);
-            videoView.setOnPreparedListener(mp -> videoView.start());
-            videoView.setOnCompletionListener(mp -> stopVideoPlayback());
-            videoView.setOnErrorListener((mp, what, extra) -> {
-                Toast.makeText(this,
-                        "Nie udało się odtworzyć wideo MMS. Format może być "
-                                + "nieobsługiwany przez telefon.",
-                        Toast.LENGTH_LONG).show();
-                stopVideoPlayback();
-                return true;
-            });
-            videoView.requestFocus();
-        } catch (Exception e) {
-            Toast.makeText(this, "Nie udało się odtworzyć wideo MMS: "
-                    + e.getMessage(), Toast.LENGTH_LONG).show();
-            stopVideoPlayback();
-        }
-    }
-
-    private void stopVideoPlayback() {
-        if (playingVideoView != null) {
-            try { playingVideoView.stopPlayback(); } catch (Exception ignored) {}
-            playingVideoView.setVisibility(View.GONE);
-        }
-        if (playingVideoThumb != null) {
-            playingVideoThumb.setVisibility(View.VISIBLE);
-        }
-        if (playingVideoButton != null) {
-            playingVideoButton.setText("▶");
-            playingVideoButton.setContentDescription("Odtwórz wideo MMS");
-        }
-        playingVideoView = null;
-        playingVideoButton = null;
-        playingVideoThumb = null;
-        playingVideoUri = null;
-    }
-
-    /** Wiersz odtwarzacza nagrania w dymku: ▶/⏸, pasek postępu i czas. */
-    private View audioPlayerRow(final Uri audio) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(Util.dp(this, 48));
-        final TextView play = new TextView(this);
-        play.setText("▶");
-        play.setTextSize(20);
-        play.setTextColor(Ui.accentText(this));
-        play.setGravity(Gravity.CENTER);
-        play.setMinWidth(Util.dp(this, 48));
-        play.setMinHeight(Util.dp(this, 48));
-        play.setContentDescription("Odtwórz wiadomość głosową");
-        final ProgressBar bar = new ProgressBar(this, null,
-                android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        bar.setProgress(0);
-        Ui.squareProgressBar(this, bar);
-        final TextView time = new TextView(this);
-        long dur = audioDurationMs(audio);
-        time.setText(dur > 0 ? formatDuration(dur) : "🎤");
-        time.setTextSize(13);
-        time.setTextColor(Ui.muted(this));
-        time.setPadding(Util.dp(this, 8), 0, 0, 0);
-        play.setOnClickListener(v -> togglePlayback(audio, play, bar, time));
-        row.addView(play);
-        row.addView(bar, new LinearLayout.LayoutParams(
-                Util.dp(this, 130), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(time);
-        return row;
-    }
-
-    private long audioDurationMs(Uri audio) {
-        MediaMetadataRetriever r = new MediaMetadataRetriever();
-        try {
-            r.setDataSource(this, audio);
-            String d = r.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_DURATION);
-            return d == null ? -1 : Long.parseLong(d);
-        } catch (Exception e) {
-            return -1;
-        } finally {
-            try { r.release(); } catch (Exception ignored) {}
-        }
-    }
-
-    private void togglePlayback(Uri uri, TextView button,
-                                ProgressBar bar, TextView time) {
-        if (player != null && uri.equals(playingUri)) {
-            try {
-                if (player.isPlaying()) {
-                    player.pause();
-                    button.setText(button.getText().toString()
-                            .startsWith("▶") ? button.getText() : "▶");
-                    if (bar != null) button.setText("▶");
-                    else button.setText("▶ Odsłuchaj");
-                    voiceHandler.removeCallbacks(playTick);
-                } else {
-                    player.start();
-                    button.setText(bar != null ? "⏸" : "⏸ Pauza");
-                    voiceHandler.post(playTick);
-                }
-            } catch (Exception ignored) {}
-            return;
-        }
-        stopPlayback();
-        try {
-            player = new MediaPlayer();
-            player.setDataSource(this, uri);
-            playingUri = uri;
-            playingButton = button;
-            playingBar = bar;
-            playingTime = time;
-            player.setOnCompletionListener(mp -> stopPlayback());
-            player.setOnErrorListener((mp, what, extra) -> {
-                Toast.makeText(this, "Nie udało się odtworzyć nagrania.",
-                        Toast.LENGTH_SHORT).show();
-                stopPlayback();
-                return true;
-            });
-            player.prepare();
-            player.start();
-            button.setText(bar != null ? "⏸" : "⏸ Pauza");
-            voiceHandler.removeCallbacks(playTick);
-            voiceHandler.post(playTick);
-        } catch (Exception e) {
-            Toast.makeText(this, "Nie udało się odtworzyć nagrania: "
-                    + e.getMessage(), Toast.LENGTH_LONG).show();
-            stopPlayback();
-        }
-    }
-
-    private void stopPlayback() {
-        voiceHandler.removeCallbacks(playTick);
-        if (player != null) {
-            try { player.stop(); } catch (Exception ignored) {}
-            try { player.release(); } catch (Exception ignored) {}
-            player = null;
-        }
-        if (playingButton != null) {
-            playingButton.setText(playingBar != null ? "▶" : "▶ Odsłuchaj");
-        }
-        if (playingBar != null) playingBar.setProgress(0);
-        playingUri = null;
-        playingButton = null;
-        playingBar = null;
-        playingTime = null;
-    }
-
-    private Bitmap decodeSampled(Uri uri, int maxWidth) {
+    Bitmap decodeSampled(Uri uri, int maxWidth) {
         String cacheKey = uri + "@" + maxWidth;
         Bitmap cached = THUMB_CACHE.get(cacheKey);
         if (cached != null && !cached.isRecycled()) return cached;
@@ -3780,7 +2884,7 @@ public class ConversationActivity extends Activity {
             BitmapFactory.decodeStream(in, null, bounds);
             in.close();
             int sample = 1;
-            while (bounds.outWidth / (sample * 2) >= maxWidth && sample < 16) sample *= 2;
+            while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxWidth && sample < 32) sample *= 2;
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inSampleSize = sample;
             in = getContentResolver().openInputStream(uri);

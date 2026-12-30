@@ -59,7 +59,7 @@ public class TrashActivity extends Activity {
         back.setOnClickListener(v -> finish());
         header.addView(back);
         TextView title = new TextView(this);
-        title.setText("🗑️  Kosz");
+        title.setText(R.string.title_trash);
         title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Ui.onTopBar(this));

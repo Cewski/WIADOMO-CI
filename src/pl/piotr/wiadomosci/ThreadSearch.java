@@ -66,8 +66,20 @@ public final class ThreadSearch {
 
     private static String foldChar(char c) {
         char lower = Character.toLowerCase(c);
+        // Szybka ścieżka (v0.30.0): ASCII i polskie znaki bez
+        // Normalizer.normalize per znak — wyszukiwanie w długiej
+        // rozmowie i globalne składa każdy tekst, a Normalizer był
+        // tu najkosztowniejszy. Wynik identyczny jak dotąd.
+        if (lower < 128) return String.valueOf(lower);
         switch (lower) {
+            case 'ą': return "a";
+            case 'ć': return "c";
+            case 'ę': return "e";
             case 'ł': return "l";
+            case 'ń': return "n";
+            case 'ó': return "o";
+            case 'ś': return "s";
+            case 'ź': case 'ż': return "z";
             case 'đ': return "d";
             case 'ø': return "o";
             case 'æ': return "ae";

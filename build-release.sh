@@ -1,48 +1,155 @@
 #!/usr/bin/env bash
-# Build release z minifikacją R8 (bez Gradle).
-# Podpis release TYLKO z kluczem twórcy podanym przez zmienne środowiskowe:
-#   RELEASE_KEYSTORE=/sciezka/klucz.jks RELEASE_KS_PASS=... RELEASE_KEY_ALIAS=... RELEASE_KEY_PASS=...
-# Bez nich powstaje niepodpisany APK (do weryfikacji minifikacji), którego
-# NIE da się opublikować ani zainstalować jako aktualizacji wersji debug.
-# Do Google Play docelowo potrzebny jest AAB (Android App Bundle) — patrz GOOGLE_PLAY.md.
+# Budowanie APK release przez Gradle (minifikacja R8, reguły
+# z proguard-rules.pro + reguły bibliotek AndroidX/Compose).
+#
+# Podpis release WYŁĄCZNIE kluczem Cewskiego spoza repozytorium —
+# ta sama konfiguracja co w signing-common.sh:
+#   zmienne RELEASE_KEYSTORE / RELEASE_KEY_ALIAS /
+#   RELEASE_KS_PASS / RELEASE_KEY_PASS albo plik
+#   ~/.config/wiadomosci/release.properties (keystore + keyAlias;
+#   hasła tylko ze środowiska, nigdy z pliku ani repo).
+# Schematy v2+v3, bez v1/v4. Bez konfiguracji klucza powstaje
+# NIEPODPISANY APK release (nie do publikacji), a błędna
+# konfiguracja kończy build błędem. Szczegóły: build.gradle.kts.
+#
+# Wynik: build/Wiadomosci-release.apk albo
+# ...-release-unsigned.apk bez klucza. Do Google Play docelowo
+# potrzebny jest AAB: ./gradlew bundleRelease (patrz GOOGLE_PLAY.md).
+#
+# Dawny build release bez Gradle: build-release-legacy.sh
+# (nie obsługuje RecyclerView/Compose).
 set -euo pipefail
 cd "$(dirname "$0")"
-# Wymaga JDK 17 (JAVA_HOME) i Android SDK (ANDROID_HOME lub ANDROID_SDK_ROOT)
-# z build-tools 36.0.0 i platformą android-36. Lokalne tools/ też działa.
-if [ -z "${JAVA_HOME:-}" ] && ls -d tools/jdk-17* >/dev/null 2>&1; then
-  export JAVA_HOME="$PWD/$(ls -d tools/jdk-17* | head -1)"
+# shellcheck source=signing-common.sh
+. ./signing-common.sh
+
+if [ -z "${JAVA_HOME:-}" ] || [ ! -x "$JAVA_HOME/bin/java" ]; then
+  JDK_DIR=$(ls -d tools/jdk-17* 2>/dev/null | head -1 || true)
+  if [ -n "$JDK_DIR" ]; then
+    export JAVA_HOME="$PWD/$JDK_DIR"
+  fi
 fi
 export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$PATH"
-SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$PWD/tools/android-sdk}}"
+if [ ! -f local.properties ] && [ -d tools/android-sdk ]; then
+  printf 'sdk.dir=%s\n' "$PWD/tools/android-sdk" > local.properties
+fi
+SDK="${ANDROID_HOME:-$PWD/tools/android-sdk}"
 BT="$SDK/build-tools/36.0.0"
-ANDROID_JAR="$SDK/platforms/android-36/android.jar"
-OUT="$PWD/build/release"
-rm -rf "$OUT"; mkdir -p "$OUT/classes" "$OUT/gen"
+VERSION="$(wiadomosci_version)"
+if [ -z "$VERSION" ]; then
+  echo "BŁĄD: nie udało się odczytać versionName z AndroidManifest.xml" >&2
+  exit 1
+fi
+# Konfigurację podpisu sprawdzamy od razu (fail fast), jak w legacy.
+resolve_release_signing
+if [ "$SIGN_MODE" = "release" ]; then
+  ensure_release_passwords
+fi
 
-"$BT/aapt2" compile --dir res -o "$OUT/res.zip"
-"$BT/aapt2" link -o "$OUT/app-unsigned.apk" -I "$ANDROID_JAR" \
-  --manifest AndroidManifest.xml --java "$OUT/gen" \
-  --min-sdk-version 26 --target-sdk-version 36 "$OUT/res.zip"
-find src "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
-javac --release 8 -encoding UTF-8 -classpath "$ANDROID_JAR" \
-  -d "$OUT/classes" @"$OUT/sources.txt"
-# R8: minifikacja + optymalizacja, wynik od razu jako classes.dex
-"$JAVA_HOME/bin/java" -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 \
-  --release --min-api 26 --lib "$ANDROID_JAR" \
-  --pg-conf proguard-rules.pro --output "$OUT" \
-  $(find "$OUT/classes" -name '*.class')
-cd "$OUT" && zip -q app-unsigned.apk classes.dex && cd ..
-"$BT/zipalign" -f 4 "$OUT/app-unsigned.apk" "$OUT/app-aligned.apk"
-if [ -n "${RELEASE_KEYSTORE:-}" ]; then
-  "$BT/apksigner" sign --ks "$RELEASE_KEYSTORE" \
-    --ks-pass "pass:${RELEASE_KS_PASS:?}" \
-    --ks-key-alias "${RELEASE_KEY_ALIAS:?}" \
-    --key-pass "pass:${RELEASE_KEY_PASS:?}" \
-    --out "$OUT/Wiadomosci-release.apk" "$OUT/app-aligned.apk"
-  "$BT/apksigner" verify --verbose "$OUT/Wiadomosci-release.apk"
-  ls -lh "$OUT/Wiadomosci-release.apk"
+export GRADLE_OPTS="-Xms256m -Xmx1536m -XX:MaxMetaspaceSize=512m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8"
+GRADLE_ARGS=(--no-daemon --console=plain assembleRelease)
+GRADLE_BIN="./gradlew"
+if [ -d tools/local-maven ]; then
+  INIT_SCRIPT="$(mktemp /tmp/wiadomosci-local-maven.XXXXXX.gradle)"
+  trap 'rm -f "$INIT_SCRIPT"' EXIT
+  cat > "$INIT_SCRIPT" <<'INIT'
+beforeSettings { settings ->
+    def localRepo = new File(settings.rootDir, 'tools/local-maven')
+    if (localRepo.isDirectory()) {
+        settings.pluginManagement.repositories {
+            maven { url = localRepo.toURI() }
+        }
+        settings.dependencyResolutionManagement.repositories {
+            maven { url = localRepo.toURI() }
+        }
+    }
+}
+// Sandbox: Gradle Worker Daemon (kompilacja Javy) łączy się przez
+// TCP loopback, które jest tu zablokowane dla JVM, więc JavaCompile
+// wykonujemy w procesie buildu przez javax.tools.JavaCompiler,
+// z classpath/źródłami ustawionymi przez AGP.
+gradle.projectsEvaluated {
+    allprojects {
+        tasks.withType(JavaCompile).configureEach { task ->
+            task.actions.clear()
+            task.doLast {
+                def compiler = javax.tools.ToolProvider.systemJavaCompiler
+                if (compiler == null) {
+                    throw new GradleException('Brak kompilatora Javy (JDK?)')
+                }
+                def destDir = task.destinationDirectory.get().asFile
+                destDir.mkdirs()
+                def genDir = task.options.generatedSourceOutputDirectory
+                        .getOrElse(null)?.asFile
+                if (genDir != null) genDir.mkdirs()
+                def sources = task.source.files.findAll {
+                    it.name.endsWith('.java')
+                }
+                if (sources.isEmpty()) return
+                def args = []
+                args.addAll(['-encoding', 'UTF-8', '-proc:none'])
+                args.addAll(['-source', task.sourceCompatibility,
+                             '-target', task.targetCompatibility])
+                args.addAll(['-classpath', task.classpath.asPath])
+                args.addAll(['-d', destDir.absolutePath])
+                if (genDir != null) {
+                    args.addAll(['-s', genDir.absolutePath])
+                }
+                args.addAll(task.options.compilerArgs)
+                task.options.compilerArgumentProviders.each { provider ->
+                    args.addAll(provider.asArguments())
+                }
+                def fileManager = compiler.getStandardFileManager(
+                        null, null, java.nio.charset.StandardCharsets.UTF_8)
+                def units = fileManager.getJavaFileObjectsFromFiles(sources)
+                def diagnostics = new javax.tools.DiagnosticCollector()
+                def ok = compiler.getTask(null, fileManager, diagnostics,
+                        args, null, units).call()
+                fileManager.close()
+                diagnostics.diagnostics.each { d ->
+                    println "${d.source?.name}:${d.lineNumber}: ${d.getMessage(null)}"
+                }
+                if (!ok) {
+                    throw new GradleException(
+                            "Kompilacja Javy nie powiodła się (${task.name})")
+                }
+            }
+        }
+    }
+}
+INIT
+  GRADLE_ARGS=(-I "$INIT_SCRIPT" "${GRADLE_ARGS[@]}")
+  for candidate in \
+      "$HOME"/.gradle/wrapper/dists/gradle-*/*/gradle-*/bin/gradle \
+      /root/.gradle/wrapper/dists/gradle-*/*/gradle-*/bin/gradle; do
+    if [ -x "$candidate" ]; then GRADLE_BIN="$candidate"; break; fi
+  done
+fi
+
+echo "== Gradle assembleRelease ($GRADLE_BIN) =="
+"$GRADLE_BIN" "${GRADLE_ARGS[@]}" "$@"
+
+mkdir -p build
+if [ "$SIGN_MODE" = "release" ]; then
+  APK_SRC="build-gradle/outputs/apk/release/Wiadomosci-release.apk"
+  [ -f "$APK_SRC" ] || APK_SRC="$(ls build-gradle/outputs/apk/release/*.apk | head -1)"
+  APK="build/Wiadomosci-release.apk"
+  cp "$APK_SRC" "$APK"
+  echo "Podpis RELEASE kluczem: $RELEASE_KEYSTORE (alias: $RELEASE_KEY_ALIAS), schematy v2+v3."
+  "$BT/apksigner" verify --verbose "$APK"
+  ls -lh "$APK"
 else
-  cp "$OUT/app-aligned.apk" "$OUT/Wiadomosci-release-unsigned.apk"
-  echo "UWAGA: brak RELEASE_KEYSTORE — powstał tylko niepodpisany APK z minifikacją:"
-  ls -lh "$OUT/Wiadomosci-release-unsigned.apk"
+  APK_SRC="$(ls build-gradle/outputs/apk/release/*-unsigned.apk | head -1)"
+  APK="build/Wiadomosci-release-unsigned.apk"
+  cp "$APK_SRC" "$APK"
+  echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+  echo "!! UWAGA: brak konfiguracji klucza release — powstał tylko   !!"
+  echo "!! NIEPODPISANY APK z minifikacją (nie do publikacji).       !!"
+  echo "!! Aby podpisać kluczem Cewskiego, ustaw RELEASE_KEYSTORE /     !!"
+  echo "!! RELEASE_KEY_ALIAS (+ hasła RELEASE_KS_PASS /              !!"
+  echo "!! RELEASE_KEY_PASS) albo utwórz poza repo                   !!"
+  echo "!! ~/.config/wiadomosci/release.properties.                  !!"
+  echo "!! Szczegóły: signing-common.sh i build.gradle.kts           !!"
+  echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+  ls -lh "$APK"
 fi

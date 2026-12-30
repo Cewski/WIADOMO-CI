@@ -47,6 +47,20 @@ public class LinkMetaTest {
         check("ssrf fe80::1", LinkMeta.isBlockedHost("fe80::1"));
         check("ssrf fd00::1", LinkMeta.isBlockedHost("fd00::1"));
         check("publiczny IPv6 dozwolony", !LinkMeta.isBlockedHost("2606:4700:4700::1111"));
+        // HTTPS-only podglądu (network_security_config, cleartext zabroniony):
+        check("http bez podgladu", LinkMeta.firstWebUrl("wejdz http://example.com/x prosze")==null);
+        check("http nadal klikalny", LinkMeta.findLinks("wejdz http://example.com/x").stream().anyMatch(f->f.href.equals("http://example.com/x")));
+        check("https po http wybrany", "https://example.com/b".equals(LinkMeta.firstWebUrl("a http://example.com/a b https://example.com/b")));
+        String ogHttp="<html><head><title>T</title><meta property=\"og:image\" content=\"http://cdn.example.com/a.png\"></head></html>";
+        check("og:image http odrzucony", LinkMeta.parseHtml(ogHttp,"https://example.com/").imageUrl.isEmpty());
+        // Gołe domeny wklejone w treść SMS-a (v0.25.0):
+        check("gola domena z sciezka", LinkMeta.findLinks("Zobacz allegro.pl/oferta/123 to jest to").stream().anyMatch(f->f.href.equals("https://allegro.pl/oferta/123")));
+        check("gola domena kropka na koncu", LinkMeta.findLinks("wejdz na empik.com.").stream().anyMatch(f->f.href.equals("https://empik.com")));
+        check("subdomena", LinkMeta.findLinks("m.bank.pl/logowanie").stream().anyMatch(f->f.href.equals("https://m.bank.pl/logowanie")));
+        check("tekst+link+tekst", LinkMeta.findLinks("Hej, tu masz link: example.pl/x?y=1 daj znac").size()==1);
+        check("zdanie z kropka nie link", LinkMeta.findLinks("Spotkanie o 18.30 w domu. Do zobaczenia").isEmpty());
+        check("email nie domena", LinkMeta.findLinks("pisz jan@example.pl").size()==1);
+        check("podglad golego linku", "https://allegro.pl/oferta/1".equals(LinkMeta.firstWebUrl("zobacz allegro.pl/oferta/1")));
         System.out.println("Wynik: "+passed+" OK, "+failed+" FAIL");
         if(failed>0) System.exit(1);
     }

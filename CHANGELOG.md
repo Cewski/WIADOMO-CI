@@ -1,5 +1,14 @@
 # Historia zmian / Changelog
 
+## 0.32.0 — 30 grudnia 2026 r.
+
+Duża aktualizacja od 0.15.2: Gradle/AndroidX, RecyclerView i Compose,
+style Klasyczny i Soft UI, 12 motywów bez różu i fioletu, ikona do
+wyboru (niebieska/bursztynowa), animowane GIF/WebP, filtr spamu, kody
+OTP, wybór karty SIM, wersja angielska głównych ekranów, dopracowane
+powiadomienia i oznaczanie przeczytanych, mały podgląd linków.
+
+
 Wszystkie wersje z 29 grudnia 2026 r. / All versions released on
 29 December 2026.
 

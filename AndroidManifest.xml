@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="pl.piotr.wiadomosci"
-    android:versionCode="25"
-    android:versionName="0.15.2">
+    android:versionCode="39"
+    android:versionName="0.32.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
 
@@ -27,32 +28,81 @@
          działa alarmem niedokładnym + JobScheduler). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Wybór karty SIM (dual SIM): tylko lista aktywnych kart
+         (slot i nazwa operatora) w Ustawieniach -> Karta SIM.
+         Uprawnienie runtime: prosimy o nie dopiero na ekranie wyboru
+         karty, z wyjaśnieniem; bez niego działa karta systemowa.
+         Numeru telefonu nie odczytujemy ani nie zapisujemy. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+    <!-- AndroidX (androidx.core) dokłada własne uprawnienie signature
+         DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION. Usuwamy je, żeby lista
+         uprawnień została bez zmian (14, jak w v0.23.0): aplikacja nie
+         używa ContextCompat.registerReceiver, a na Androidzie 13+
+         (telefon Cewskiego: Android 15) flaga RECEIVER_NOT_EXPORTED jest
+         natywna i tego uprawnienia nie wymaga. -->
+    <permission
+        android:name="pl.piotr.wiadomosci.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        tools:node="remove" />
+    <uses-permission
+        android:name="pl.piotr.wiadomosci.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        tools:node="remove" />
 
     <application
         android:label="@string/app_name"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@mipmap/ic_launcher_blue"
+        android:roundIcon="@mipmap/ic_launcher_blue_round"
         android:theme="@style/AppTheme"
         android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true">
 
+        <!-- Główna aktywność jest celem aliasów ikony oraz jawnych
+             intencji powiadomień/skrótów; sama nie jest launcherem. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop" />
+
+        <!-- Wybór ikony v0.32.0: niebieska (propozycja 1, domyślna)
+             albo bursztynowa (propozycja 4). Każdy alias ma własne
+             skróty długiego przytrzymania o tych samych id/intencjach. -->
+        <activity-alias
+            android:name=".LauncherBlue"
+            android:targetActivity=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_blue"
+            android:roundIcon="@mipmap/ic_launcher_blue_round"
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.APP_MESSAGING" />
             </intent-filter>
-            <!-- Skróty po długim przytrzymaniu ikony: Nowa wiadomość,
-                 Kosz, Archiwum, Szukaj (res/xml/shortcuts.xml). -->
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
-        </activity>
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_blue" />
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherAmber"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_amber"
+            android:roundIcon="@mipmap/ic_launcher_amber_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.APP_MESSAGING" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts_amber" />
+        </activity-alias>
 
         <activity
             android:name=".ComposeActivity"
@@ -97,6 +147,17 @@
 
         <activity
             android:name=".PhotoViewerActivity"
+            android:exported="false" />
+
+        <!-- Ekran „O aplikacji” w Jetpack Compose (v0.24.0). -->
+        <activity
+            android:name=".AboutActivity"
+            android:exported="false" />
+
+        <!-- Wybór karty SIM w Jetpack Compose (v0.30.0): rationale
+             i runtime request READ_PHONE_STATE tylko na tym ekranie. -->
+        <activity
+            android:name=".SimPickerActivity"
             android:exported="false" />
 
         <!-- Zabezpieczenie wysyłki zaplanowanej wiadomości (JobScheduler),
